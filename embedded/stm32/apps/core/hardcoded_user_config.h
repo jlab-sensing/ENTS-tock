@@ -17,13 +17,13 @@
 
 static const UserConfiguration hardcoded_user_config = {
     .logger_id = 200,
-    .cell_id = 3395,
+    .cell_id = 3527,
     // Uploadmethod_LoRa or Uploadmethod_WiFi
     .Upload_method = Uploadmethod_WiFi,
     // seconds between measurements
     .Upload_interval = 120,
-    .enabled_sensors_count = 1,
-    .enabled_sensors = {EnabledSensor_Teros12},
+    .enabled_sensors_count = 3,
+    .enabled_sensors = {EnabledSensor_Teros12, EnabledSensor_Voltage, EnabledSensor_Current},
     // calibration values are taken from 2.2.3-033
     .Voltage_Slope = -0.00039326,
     .Voltage_Offset = 4.92916378e-05,

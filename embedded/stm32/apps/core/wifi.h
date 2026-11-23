@@ -1,33 +1,40 @@
 /**
  * @file wifi.h
  * @author John Madden (jmadden173@pm.me)
- * @brief
- * @version 0.1
- * @date 2024-10-07
+ * @brief Upload measurements over WiFi through the esp32
  *
- * @copyright Copyright (c) 2024
- *
+ * Mirrors the interface in lorawan.h. All functions block until the esp32
+ * responds and return a negative value on error.
  */
 
-#ifndef INC_WIFI_H_
-#define INC_WIFI_H_
+#pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-#include "sys_app.h"
+#include <stdint.h>
 
 /**
- * @brief Initialize WiFi uploading method
+ * @brief Connect to the WiFi network and check the API endpoint
  *
- * Connect to WiFi network, sync time, check API health, and start upload
- * timer.
+ * Uses the SSID, password, and API endpoint URL from the user config. The URL
+ * must be set before uploading, as the esp32 posts to the URL from the most
+ * recent API check.
+ *
+ * @return 0 on success, negative on error
  */
-void WiFiInit(void);
+int wifi_init(void);
 
-#ifdef __cplusplus
-}
-#endif
+/**
+ * @brief Set the system time from the esp32 NTP client
+ *
+ * @return 0 on success, negative on error
+ */
+int wifi_timesync(void);
 
-#endif  // INC_WIFI_H_
+/**
+ * @brief Post a payload to the API endpoint
+ *
+ * @param buffer Encoded RepeatedSensorMeasurements
+ * @param length Length of @p buffer
+ *
+ * @return 0 on success (HTTP 200), negative on error
+ */
+int wifi_upload(const uint8_t* buffer, int length);

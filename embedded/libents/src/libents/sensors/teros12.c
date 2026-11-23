@@ -1,6 +1,10 @@
 #include "teros12.h"
 
 #include <stdlib.h>
+#include <string.h>
+#ifdef TEROS12_DEBUG
+#include <stdio.h>
+#endif  // TEROS12_DEBUG
 
 #include <libtock-sync/peripherals/sdi12.h>
 #include <libtock-sync/services/alarm.h>
@@ -75,55 +79,130 @@ static double parse_double(const char* str) {
 
 
 int Teros12ParseMeasurement(const char *buffer) {
-
-  // constants for array sizses
-  enum {
-    vwc_str_size = 8,
-    temp_str_size = 6,
-    ec_str_size = 4
-  };
-
-  // find start of measurement
-  char* addr = strpbrk(buffer, "!") + 1;
-  if (addr == NULL) {
+  // skip the command echo, the response starts after '!'
+  const char* p = strchr(buffer, '!');
+  if (p == NULL) {
     return -1;
   }
-  teros12_data.addr = *addr;
+  p++;
 
-
-  // find vwc 
-  char* vwc_start = addr + 2;
-  char* vwc_end = strpbrk(vwc_start, "+-") - 1;
-  if (vwc_end == NULL) {
+  // address
+  if (*p == '\0') {
     return -1;
   }
-  char vwc_str[vwc_str_size] = {};
-  strncpy(vwc_str, vwc_start, vwc_end - vwc_start + 1);
-  teros12_data.vwc = parse_double(vwc_str);
-  
+  teros12_data.addr = *p++;
 
-  // find temperature (with +/-)
-  char* temp_start = vwc_end + 1;
-  char* temp_end = strpbrk(temp_start + 1, "+") - 1;
-  if (temp_end == NULL) {
-    return -1;
-  }
-  char temp_str[temp_str_size] = {};
-  strncpy(temp_str, temp_start, temp_end - temp_start + 1);
-  teros12_data.temp = parse_double(temp_str);
+  // vwc, temperature, ec. Each value starts with its sign.
+  char field[BUFFER_SIZE] = {};
+  for (int v = 0; v < 3; v++) {
+    if (*p != '+' && *p != '-') {
+      return -1;
+    }
 
-  // find ec
-  char* ec_start = temp_end + 2;
-  char* ec_end = strpbrk(ec_start, "\r\n") - 1;
-  if (ec_end == NULL) {
-    return -1;
+    int n = 0;
+    field[n++] = *p++;
+    while (*p != '\0' && *p != '+' && *p != '-' && *p != '\r' &&
+           *p != '\n') {
+      if (n >= BUFFER_SIZE - 1) {
+        return -1;
+      }
+      field[n++] = *p++;
+    }
+    field[n] = '\0';
+
+    // sign only, no digits
+    if (n < 2) {
+      return -1;
+    }
+
+    if (v == 0) {
+      teros12_data.vwc = parse_double(field);
+    } else if (v == 1) {
+      teros12_data.temp = parse_double(field);
+    } else {
+      teros12_data.ec = (unsigned int) atoi(field);
+    }
   }
-  char ec_str[ec_str_size] = {};
-  strncpy(ec_str, ec_start, ec_end - ec_start);
-  teros12_data.ec = (unsigned int) atoi(ec_str);
 
   return 0;
 }
+
+
+/**
+ * @brief Skip the null bytes from the BREAK at the start of a response
+ *
+ * @param buffer Received response
+ * @param len Length of buffer
+ * @return Start of the command echo
+ */
+static char* skip_break(uint8_t* buffer, int len) {
+  int i = 0;
+  while (i < len - 1 && buffer[i] == '\0') {
+    i++;
+  }
+  return (char*) buffer + i;
+}
+
+
+/**
+ * @brief Parse the time in seconds from a measure (M!) response
+ *
+ * The response after the command echo is atttn, where ttt is the number of
+ * seconds until the measurement is ready.
+ *
+ * @param buffer M! response including the command echo
+ * @return Seconds until ready, -1 if the response is malformed
+ */
+static int parse_measure_time(const char* buffer) {
+  const char* p = strchr(buffer, '!');
+  if (p == NULL) {
+    return -1;
+  }
+  // skip '!' and the address
+  p += 2;
+
+  int seconds = 0;
+  for (int i = 0; i < 3; i++) {
+    if (p[i] < '0' || p[i] > '9') {
+      return -1;
+    }
+    seconds = (seconds * 10) + (p[i] - '0');
+  }
+
+  return seconds;
+}
+
+
+#ifdef TEROS12_DEBUG
+/**
+ * @brief Print a raw SDI-12 response as hex and escaped ascii
+ *
+ * @param label Command the response is for
+ * @param buf Response buffer
+ * @param len Length of buf
+ */
+static void dump_response(const char* label, const uint8_t* buf, int len) {
+  printf("Teros12 %s (%d bytes) hex:", label, len);
+  for (int i = 0; i < len; i++) {
+    printf(" %02X", buf[i]);
+  }
+  printf("\r\nTeros12 %s ascii: \"", label);
+  for (int i = 0; i < len; i++) {
+    if (buf[i] == '\r') {
+      printf("\\r");
+    } else if (buf[i] == '\n') {
+      printf("\\n");
+    } else if (buf[i] >= 0x20 && buf[i] < 0x7F) {
+      printf("%c", buf[i]);
+    } else {
+      printf(".");
+    }
+  }
+  printf("\"\r\n");
+  // flush so the dump is printed even if parsing crashes
+  fflush(stdout);
+}
+#endif  // TEROS12_DEBUG
 
 
 Teros12Data Teros12GetMeasurement(void) {
@@ -138,22 +217,20 @@ int Teros12Measure(char addr) {
   uint8_t buffer[BUFFER_SIZE] = {};
 
   //
-  // Send measure command and wait for service request
+  // Send measure command
   //
-  // The read length is hardcoded to the length of the BREAK, Command, and
-  // response length.
+  // The kernel receives until '\n', so the response is the BREAK, command
+  // echo and the response. One less than the buffer size is read to keep the
+  // buffer null terminated.
   //
-  // \00M!00013\r\n0\r\n
+  // \00M!00013\r\n
   //
-
-  const int meas_resp_len = 14;
 
   uint8_t meas_cmd[] = "0M!";
   meas_cmd[0] = (uint8_t) addr;
 
-
-  memset(buffer, 0, BUFFER_SIZE);
-  ret = libtocksync_sdi12_write_and_receive(meas_cmd, 3, buffer, meas_resp_len);
+  ret = libtocksync_sdi12_write_and_receive(meas_cmd, 3, buffer,
+                                            BUFFER_SIZE - 1);
   if (ret != RETURNCODE_SUCCESS) {
     return -1;
   }
@@ -162,23 +239,37 @@ int Teros12Measure(char addr) {
   for (int i = 0; i < BUFFER_SIZE; i++) {
     buffer[i] &= 0x7F;
   }
+
+#ifdef TEROS12_DEBUG
+  dump_response("M!", buffer, BUFFER_SIZE);
+#endif  // TEROS12_DEBUG
+
+  //
+  // Wait for the measurement
+  //
+  // The sensor sends a service request ("a\r\n") when the measurement is
+  // ready. It is not read as a missing or corrupted service request would
+  // hang. Data can be requested once the time in the response has elapsed.
+  //
+
+  int seconds = parse_measure_time(skip_break(buffer, BUFFER_SIZE));
+  if (seconds < 0) {
+    return -1;
+  }
+  libtocksync_alarm_delay_ms((uint32_t) seconds * 1000);
 
   //
   // Read measurement data
-  // The read length is hardcoded to the length of the BREAK, Command, and
-  // response length.
   //
   // \00D0!0+1837.02+19.1+0\r\n
   //
-  //
-
-  const int read_resp_len = 23;
 
   uint8_t read_cmd[] = "0D0!";
-  meas_cmd[0] = (uint8_t) addr;
-  
+  read_cmd[0] = (uint8_t) addr;
+
   memset(buffer, 0, BUFFER_SIZE);
-  ret = libtocksync_sdi12_write_and_receive(read_cmd, 4, buffer, read_resp_len);
+  ret = libtocksync_sdi12_write_and_receive(read_cmd, 4, buffer,
+                                            BUFFER_SIZE - 1);
   if (ret != RETURNCODE_SUCCESS) {
     return -1;
   }
@@ -188,8 +279,12 @@ int Teros12Measure(char addr) {
     buffer[i] &= 0x7F;
   }
 
+#ifdef TEROS12_DEBUG
+  dump_response("D0!", buffer, BUFFER_SIZE);
+#endif  // TEROS12_DEBUG
+
   // parse measurement into data structure
-  ret = Teros12ParseMeasurement((char *) buffer + 1);
+  ret = Teros12ParseMeasurement(skip_break(buffer, BUFFER_SIZE));
 
   return ret;
 }

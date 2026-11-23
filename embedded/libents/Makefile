@@ -48,4 +48,11 @@ override CPPFLAGS += -DBME280_32BIT_ENABLE
 # nanopb
 override CPPFLAGS_$(LIBNAME) += -isystem $(EXT_DIR)/nanopb
 
+# Option to print the raw SDI-12 responses from the Teros12. Run make clean
+# after changing, make does not rebuild when flags change.
+TEROS12_DEBUG ?= 0
+ifeq ($(TEROS12_DEBUG), 1)
+  override CPPFLAGS_$(LIBNAME) += -DTEROS12_DEBUG
+endif
+
 include $(TOCK_USERLAND_BASE_DIR)/TockLibrary.mk

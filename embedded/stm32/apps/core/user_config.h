@@ -41,6 +41,18 @@ void UserConfigStart(uint32_t retry_ms);
 void UserConfigStop(uint32_t retry_ms);
 
 /**
+ * @brief Try to stop the user config webserver now
+ *
+ * Blocking alternative to UserConfigStop() that runs in the caller's context
+ * instead of an alarm callback. Use when the main loop is talking to the esp32,
+ * as an alarm callback can fire in the middle of a controller transaction.
+ *
+ * @return true if stopped, false if clients are connected or the esp32 did not
+ * respond.
+ */
+bool UserConfigTryStop(void);
+
+/**
  * @brief Get the current user config state.
  *
  * @see UserConfigStates

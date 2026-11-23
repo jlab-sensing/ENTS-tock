@@ -300,13 +300,16 @@ int main() {
         //  meta.cell_id = cfg->cell_id;
         //}
 
-        Teros12Measure('0');
-        measure_sensor(Teros12MeasureVWC);
-        measure_sensor(Teros12MeasureVWCRaw);
-        measure_sensor(Teros12MeasureTemp);
-        measure_sensor(Teros12MeasureEC);
+        if (Teros12Measure('0') == 0) {
+          measure_sensor(Teros12MeasureVWC);
+          measure_sensor(Teros12MeasureVWCRaw);
+          measure_sensor(Teros12MeasureTemp);
+          measure_sensor(Teros12MeasureEC);
 
-        ulog_info("Measured Teros12");
+          ulog_info("Measured Teros12");
+        } else {
+          ulog_error("Could not read Teros12");
+        }
       }
       //if (sensor == EnabledSensor_Teros21) {
 
