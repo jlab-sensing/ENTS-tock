@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - Size optimizations on `core` app [#83](i83)
 - Doxygen and Sphinx documentation builds, published to GitHub Pages [#80](i80)
 - Added `SECURITY.md` and documented test policy for OpenSSF badge criteria
+- `serial_logger` tool for debugging [#115](pr115)
 
 [i25]: https://github.com/jlab-sensing/ENTS-tock/pull/25
 [i28]: https://github.com/jlab-sensing/ENTS-tock/pull/28
@@ -29,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 [i53]: https://github.com/jlab-sensing/ENTS-tock/pull/53
 [i83]: https://github.com/jlab-sensing/ENTS-tock/pull/83
 [i80]: https://github.com/jlab-sensing/ENTS-tock/pull/80
+[pr115]: https://github.com/jlab-sensing/ENTS-tock/pull/115
 
 ## [3.0.0] - 2026-06-19
 
