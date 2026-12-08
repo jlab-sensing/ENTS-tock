@@ -1,0 +1,18 @@
+# Serial logger configuration template for ENTS-tock.
+# Copy this file to config.yaml and update the node names and serial ports.
+# Serial baud rate is fixed at 115200.
+
+# Directory where timestamp-prefixed .txt log files are saved.
+log_dir: logs
+
+# Prefix each logged line with an ISO-8601 timestamp.
+timestamp_lines: true
+
+# Map each node name to its stm32 and/or esp32 serial port (or udev symlink).
+devices:
+  node1:
+    stm32: /dev/ttyUSB0
+    esp32: /dev/ttyUSB1
+  node2:
+    stm32: /dev/ttyUSB2
+    esp32: /dev/ttyUSB3
