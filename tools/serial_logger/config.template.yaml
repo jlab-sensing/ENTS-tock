@@ -1,6 +1,6 @@
 # Serial logger configuration template for ENTS-tock.
-# Copy this file to config.yaml and update the node names and serial ports.
-# Serial baud rate is fixed at 115200.
+# Copy this file to config.yaml and update the device names and serial ports.
+# Baud rate defaults to 115200 (Arduinos can override it per device).
 
 # Directory where timestamp-prefixed .txt log files are saved.
 log_dir: logs
@@ -8,11 +8,19 @@ log_dir: logs
 # Prefix each logged line with an ISO-8601 timestamp.
 timestamp_lines: true
 
-# Map each node name to its stm32 and/or esp32 serial port (or udev symlink).
 devices:
+  # Nodes: map each node name to its stm32 and/or esp32 serial port
+  # (or udev symlink). Logged at 115200 baud.
   node1:
     stm32: /dev/ttyUSB0
     esp32: /dev/ttyUSB1
   node2:
     stm32: /dev/ttyUSB2
     esp32: /dev/ttyUSB3
+
+  # Arduinos: a single serial port each. Use the short form for 115200 baud,
+  # or the long form to set a different baud rate to match Serial.begin().
+  arduino1: /dev/ttyACM0
+  arduino2:
+    port: /dev/ttyACM1
+    baudrate: 9600

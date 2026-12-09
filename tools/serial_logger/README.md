@@ -1,11 +1,11 @@
 # Serial Logger
 
-Logs concurrent serial output at `115200` baud from ENTS-tock boards (`stm32` and `esp32`) to timestamp-prefixed `.txt` files using a YAML device configuration.
+Logs concurrent serial output from ENTS-tock boards (`stm32` and `esp32`) and Arduinos to timestamp-prefixed `.txt` files using a YAML device configuration.
 
 ## Features
 
-- Maps named nodes to `stm32` and/or `esp32` serial ports (or persistent Linux `udev` symlinks) via YAML.
-- Creates timestamp-prefixed text log files (`<YYYY-MM-DD_HH-MM-SS>_<node>_<stm32|esp32>.txt`) per session without overwriting previous captures.
+- Maps named nodes to `stm32` and/or `esp32` serial ports, and named Arduinos to a single serial port (or persistent Linux `udev` symlinks) via YAML.
+- Creates timestamp-prefixed text log files (`<YYYY-MM-DD_HH-MM-SS>_<node>_<stm32|esp32>.txt` or `<YYYY-MM-DD_HH-MM-SS>_<arduino>.txt`) per session without overwriting previous captures.
 - Prefixes each captured serial line with an ISO-8601 timestamp (can be disabled for raw line output).
 - Handles automatic port reconnection across board resets and provides port discovery (`--list-ports`).
 
@@ -28,7 +28,7 @@ cp config.template.yaml config.yaml
 
 ## Configuration
 
-The YAML file configures the output directory, line timestamping, and `devices`, which maps each node name to its `stm32` and/or `esp32` serial port (baud rate is fixed at `115200`):
+The YAML file configures the output directory, line timestamping, and `devices`, which maps each node name to its `stm32` and/or `esp32` serial port and each Arduino name to its serial port. Nodes always use `115200` baud; Arduinos default to `115200` and can set `baudrate` to match `Serial.begin()` in the sketch:
 
 ```yaml
 log_dir: logs
@@ -41,13 +41,19 @@ devices:
   node2:
     stm32: /dev/ttyUSB2
     esp32: /dev/ttyUSB3
+  arduino1: /dev/ttyACM0
+  arduino2:
+    port: /dev/ttyACM1
+    baudrate: 9600
 ```
 
 | Field | Default | Description |
 | --- | --- | --- |
 | `log_dir` | `logs` | Directory where timestamp-prefixed `.txt` files are saved (resolved from the current working directory unless `--log-dir` is passed). |
 | `timestamp_lines` | `true` | Prefix each captured line with `[YYYY-MM-DDTHH:MM:SS.mmm±HH:MM]`. |
-| `devices` | *(required)* | Mapping from node name (for example, `node1`) to a dict defining `stm32` and/or `esp32` serial port paths. |
+| `devices` | *(required)* | Mapping of device names to ports. A node (for example, `node1`) maps to a dict defining `stm32` and/or `esp32` serial port paths. An Arduino (for example, `arduino1`) maps either to a port path, or to a dict with `port` and optional `baudrate` (default `115200`). |
+
+An entry is treated as an Arduino (single-port device) when its value is a port string or a mapping containing `port`; otherwise it is parsed as a node.
 
 ## Configuring udev Rules (Linux)
 
@@ -151,6 +157,7 @@ Each configured stream writes to a separate `.txt` file under `log_dir` prefixed
 
 ```text
 logs/
+├── 2026-12-08_09-45-00_arduino1.txt
 ├── 2026-12-08_09-45-00_node1_esp32.txt
 ├── 2026-12-08_09-45-00_node1_stm32.txt
 ├── 2026-12-08_09-45-00_node2_esp32.txt

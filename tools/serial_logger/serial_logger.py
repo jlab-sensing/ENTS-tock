@@ -26,6 +26,7 @@ MAX_LINE_BYTES = 65536
 
 VALID_TOP_LEVEL_KEYS = frozenset({"log_dir", "timestamp_lines", "devices"})
 VALID_DEVICE_ROLES = frozenset({"stm32", "esp32"})
+VALID_SINGLE_DEVICE_KEYS = frozenset({"port", "baudrate"})
 INVALID_NAME_CHARS = frozenset({"\0", "/", "\\", ":"})
 
 logger = logging.getLogger(__name__)
@@ -68,18 +69,25 @@ class DeviceConfig:
     """Configuration for a single monitored serial stream.
 
     Attributes:
-        node: Node name from configuration (for example, ``node1``).
-        role: Target microcontroller role (``stm32`` or ``esp32``).
+        node: Device name from configuration (for example, ``node1`` or
+            ``arduino1``).
+        role: Target microcontroller role (``stm32`` or ``esp32``) for
+            multi-port nodes, or ``None`` for single-port devices such as
+            Arduinos.
         port: Serial device path or persistent udev symlink.
+        baudrate: Serial baud rate for this stream.
     """
 
     node: str
-    role: str
+    role: str | None
     port: str
+    baudrate: int = BAUDRATE
 
     @property
     def stream_name(self) -> str:
         """Combined identifier used in log filenames and messages."""
+        if self.role is None:
+            return self.node
         return f"{self.node}_{self.role}"
 
 
@@ -197,6 +205,86 @@ def _parse_node_devices(
     return devices
 
 
+def _is_single_device(raw_value: object) -> bool:
+    """Return whether a ``devices`` entry describes a single-port device.
+
+    Single-port devices (for example, Arduinos) are written either as a bare
+    port string or as a mapping containing a ``port`` key.
+
+    Args:
+        raw_value: Raw value of a ``devices`` entry from YAML.
+
+    Returns:
+        ``True`` if the entry is a single-port device definition.
+    """
+    return isinstance(raw_value, str) or (
+        isinstance(raw_value, dict) and "port" in raw_value
+    )
+
+
+def _parse_single_device(raw_name: object, raw_value: object) -> DeviceConfig:
+    """Parse a single-port device entry such as an Arduino.
+
+    Accepted forms::
+
+        arduino1: /dev/ttyACM0
+        arduino2:
+          port: /dev/ttyACM1
+          baudrate: 9600
+
+    Args:
+        raw_name: Device name key from the ``devices`` YAML mapping.
+        raw_value: Port string, or mapping with ``port`` and optional
+            ``baudrate``.
+
+    Returns:
+        ``DeviceConfig`` for the device with no role.
+
+    Raises:
+        ConfigError: If the name, port, baud rate, or keys are invalid.
+    """
+    name = _validate_node_name(raw_name)
+    baudrate: object = BAUDRATE
+    if isinstance(raw_value, dict):
+        unknown = sorted(
+            str(key)
+            for key in raw_value
+            if key not in VALID_SINGLE_DEVICE_KEYS
+        )
+        if unknown:
+            msg = (
+                f"Unknown key(s) under '{name}': {', '.join(unknown)}; "
+                "expected 'port' and optional 'baudrate'"
+            )
+            raise ConfigError(msg)
+        raw_port = raw_value["port"]
+        baudrate = raw_value.get("baudrate", BAUDRATE)
+    else:
+        raw_port = raw_value
+
+    if not isinstance(raw_port, str) or not raw_port.strip():
+        msg = f"Port for '{name}' must be a non-empty string"
+        raise ConfigError(msg)
+
+    if (
+        isinstance(baudrate, bool)
+        or not isinstance(baudrate, int)
+        or baudrate <= 0
+    ):
+        msg = (
+            f"'baudrate' for '{name}' must be a positive integer, "
+            f"got {baudrate!r}"
+        )
+        raise ConfigError(msg)
+
+    return DeviceConfig(
+        node=name,
+        role=None,
+        port=raw_port.strip(),
+        baudrate=baudrate,
+    )
+
+
 def load_config(config_path: Path) -> LoggerConfig:
     """Load and validate serial logger configuration from a YAML file.
 
@@ -258,10 +346,13 @@ def load_config(config_path: Path) -> LoggerConfig:
     seen_nodes: set[str] = set()
     seen_ports: set[str] = set()
     for raw_node, raw_ports in raw_devices.items():
-        node_devices = _parse_node_devices(raw_node, raw_ports)
+        if _is_single_device(raw_ports):
+            node_devices = [_parse_single_device(raw_node, raw_ports)]
+        else:
+            node_devices = _parse_node_devices(raw_node, raw_ports)
         node_name = node_devices[0].node
         if node_name in seen_nodes:
-            msg = f"Duplicate node name in configuration: {node_name!r}"
+            msg = f"Duplicate device name in configuration: {node_name!r}"
             raise ConfigError(msg)
         seen_nodes.add(node_name)
 
@@ -444,7 +535,7 @@ def log_device(
             try:
                 with serial_factory(
                     device.port,
-                    BAUDRATE,
+                    device.baudrate,
                     READ_TIMEOUT,
                 ) as ser:
                     error_reported = False
@@ -458,7 +549,7 @@ def log_device(
                         "Logging '%s' (%s @ %d baud) -> %s",
                         device.stream_name,
                         device.port,
-                        BAUDRATE,
+                        device.baudrate,
                         log_path,
                     )
                     while not stop_event.is_set():
@@ -596,7 +687,7 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         description=(
-            "Log serial output at 115200 baud from configured devices to "
+            "Log serial output from configured devices to "
             "timestamp-prefixed text files."
         ),
     )
@@ -703,10 +794,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         logger.info(
-            "Starting serial logger for %d stream(s) at %d baud; "
-            "press Ctrl+C to stop",
+            "Starting serial logger for %d stream(s); press Ctrl+C to stop",
             len(config.devices),
-            BAUDRATE,
         )
         run_logger(config, stop_event=stop_event)
     finally:
