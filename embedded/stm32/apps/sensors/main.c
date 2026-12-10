@@ -5,10 +5,46 @@
 #include <libents/user_config.h>
 #include <libents/util/time.h>
 #include <libtock-sync/services/alarm.h>
+#include <libtock/kernel/app_software_watchdog.h>
 #include <libtock/kernel/ipc.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <ulog.h>
+
+/** Time in seconds a measurement pass may take on top of the measurement period
+ * before the software watchdog restarts this app. Covers slow sensors and
+ * waiting on the core app over IPC. */
+static const uint32_t watchdog_margin_s = 120;
+
+/** True once registered with the kernel's app software watchdog. */
+static bool watchdog_enabled = false;
+
+/**
+ * @brief Opts in to the kernel's app software watchdog.
+ *
+ * The kernel restarts this app if watchdog_tickle() is not called within
+ * window_s seconds. The unit is seconds, not kernel ticks, despite the
+ * libtock-c parameter name. A kernel built without the watchdog returns an
+ * error, and the app then runs unprotected.
+ *
+ * @param window_s Longest allowed time between tickles, in seconds.
+ */
+static void watchdog_start(uint32_t window_s) {
+  returncode_t err = libtock_app_software_watchdog_register(window_s);
+  if (err == RETURNCODE_SUCCESS) {
+    watchdog_enabled = true;
+    ulog_info("Software watchdog enabled (%u s window)", (unsigned)window_s);
+  } else {
+    ulog_warn("Software watchdog unavailable (error: %d)", err);
+  }
+}
+
+/** Resets the watchdog deadline. Call wherever the app shows it is alive. */
+static void watchdog_tickle(void) {
+  if (watchdog_enabled) {
+    (void)libtock_app_software_watchdog_tickle();
+  }
+}
 
 static size_t core_service = 0;
 
@@ -191,6 +227,10 @@ int main() {
   // setup repeating measurement call
   uint32_t period_ms = (uint32_t)(cfg->Upload_interval * 1000);
 
+  // Restart this app if a measurement pass hangs (e.g. a stuck sensor read or
+  // an IPC call to core that never completes)
+  watchdog_start(period_ms / 1000 + watchdog_margin_s);
+
   //
   // Infinite measurement loop
   //
@@ -355,6 +395,9 @@ int main() {
 
     // set initialized flag
     init = true;
+
+    // Every enabled sensor completed this pass without hanging
+    watchdog_tickle();
 
     libtocksync_alarm_delay_ms(period_ms);
   }

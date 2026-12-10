@@ -7,6 +7,7 @@
 #include <libents/user_config.h>
 #include <libents/util/time.h>
 #include <libtock-sync/services/alarm.h>
+#include <libtock/kernel/app_software_watchdog.h>
 #include <libtock/kernel/ipc.h>
 #include <libtock/tock.h>
 #include <stdio.h>
@@ -75,10 +76,45 @@ static int timesync_retry_delay_ms = 10000;
 static const int wifi_retry_delay_ms = 10000;
 
 /** Time between upload intervals. */
-static int upload_interval = 60000;
+static int upload_interval = 10000;
 
 /** Time before user config webserver is turned off */
 static const int userconfig_timeout_ms = 300 * 1000;
+
+/** Time in seconds the main loop may take on top of upload_interval before the
+ * software watchdog restarts this app. Covers the slowest upload or WiFi
+ * reconnect. */
+static const uint32_t watchdog_margin_s = 120;
+
+/** True once registered with the kernel's app software watchdog. */
+static bool watchdog_enabled = false;
+
+/**
+ * @brief Opts in to the kernel's app software watchdog.
+ *
+ * The kernel restarts this app if watchdog_tickle() is not called within
+ * window_s seconds. The unit is seconds, not kernel ticks, despite the
+ * libtock-c parameter name. A kernel built without the watchdog returns an
+ * error, and the app then runs unprotected.
+ *
+ * @param window_s Longest allowed time between tickles, in seconds.
+ */
+static void watchdog_start(uint32_t window_s) {
+  returncode_t err = libtock_app_software_watchdog_register(window_s);
+  if (err == RETURNCODE_SUCCESS) {
+    watchdog_enabled = true;
+    ulog_info("Software watchdog enabled (%u s window)", (unsigned)window_s);
+  } else {
+    ulog_warn("Software watchdog unavailable (error: %d)", err);
+  }
+}
+
+/** Resets the watchdog deadline. Call wherever the app shows it is alive. */
+static void watchdog_tickle(void) {
+  if (watchdog_enabled) {
+    (void)libtock_app_software_watchdog_tickle();
+  }
+}
 
 /**
  * @brief Callback when receiving data for upload from individual apps.
@@ -260,10 +296,28 @@ int main(void) {
 
   network_ready = true;
 
+  // Restart this app if the main loop stops running. Registered after setup,
+  // which retries forever by design (e.g. while WiFi is down).
+  watchdog_start((uint32_t)upload_interval / 1000 + watchdog_margin_s);
+
+  // Epoch second of the next scheduled upload. Uploads run on this schedule
+  // even while sensors keep sending data, otherwise the wait below is restarted
+  // by every measurement and an upload interval shorter than the sensor period
+  // never fires.
+  uint32_t next_upload = epoch() + upload_interval / 1000;
+
   while (1) {
+    watchdog_tickle();
     ulog_trace("main loop");
 
-    ret = libtocksync_alarm_yield_for_with_timeout(&has_data, upload_interval);
+    // Wait for data from sensors, but not past the next scheduled upload
+    uint32_t now = epoch();
+    int wait_ms = 1;
+    if (next_upload > now) {
+      wait_ms = (int)(next_upload - now) * 1000;
+    }
+
+    ret = libtocksync_alarm_yield_for_with_timeout(&has_data, wait_ms);
     if (ret == 0) {
       ulog_info("Loop triggered with condition");
     } else if (ret == -1) {
@@ -297,8 +351,10 @@ int main(void) {
       has_data = false;
       ipc_notify_client(last_pid);
 
-      // skip uploads if received ipc call
-      continue;
+      // Keep collecting until the next scheduled upload is due
+      if (epoch() < next_upload) {
+        continue;
+      }
     }
 
     //
@@ -322,6 +378,9 @@ int main(void) {
     if (meas_in_buffer > 1) {
       // batch into minium of 4 measurements
       while (meas_in_buffer > 1) {
+        // Draining a backlog can take longer than the watchdog window, but a
+        // single upload that never returns should still trigger a restart
+        watchdog_tickle();
         ulog_debug("Buffer has %d measurements", meas_in_buffer);
 
         // format payload
@@ -374,6 +433,10 @@ int main(void) {
         ulog_debug("Heartbeat sent");
       }
     }
+
+    // Schedule the next upload from now, so a slow upload cannot make the
+    // following ones bunch up
+    next_upload = epoch() + upload_interval / 1000;
 
     //
     // print stats
