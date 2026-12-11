@@ -20,15 +20,18 @@ matplotlib.use("Agg")
 from ents.calibrate import ping_smu, ping_sps, recorder
 from ents.cli import calibrate as cli_calibrate
 from ents.profile import (
+    CalibModel,
     SMUClient,
     SMUTrace,
     compute_profile_summary,
     export_summary,
+    fit_calib_model,
     format_summary_report,
     load_smu_trace,
     parse_profile_files,
     parse_profile_lines,
     plot_profile,
+    profile_event_byte_length,
     save_smu_csv,
     sync_smu_trace,
 )
@@ -117,6 +120,140 @@ class TestProfileParser(unittest.TestCase):
             trace = parse_profile_files([p1, p2])
             self.assertEqual(len(trace.spans), 4)
             self.assertEqual(trace.spans[0].source, "stm32")
+
+    def test_calib_overhead_calculation_and_flags(self) -> None:
+        """Compute print overhead from ``CALIB`` and subtract per nested print."""
+        calib_lines = [
+            "[2026-12-10T15:18:37.650000-08:00] PROFILE ../libents/src/libents/util/profile.c:6 CALIB NA START",
+            "[2026-12-10T15:18:37.660000-08:00] PROFILE ../libents/src/libents/util/profile.c:7 CALIB NA END",
+            *SAMPLE_PROFILE_LINES,
+        ]
+        trace = parse_profile_lines(calib_lines)
+        self.assertEqual(trace.calib_count, 1)
+        assert trace.calib_overhead_s is not None
+        self.assertAlmostEqual(trace.calib_overhead_s, 0.010, places=5)
+        self.assertEqual(trace.prefixes, ("PWR", "TIME"))
+
+        by_key = {(sp.prefix, sp.name): sp for sp in trace.spans}
+        # PWR:one has 1 END print -> 10 ms - 10 ms = 0 ms net.
+        self.assertEqual(by_key[("PWR", "one")].overhead_prints, 1)
+        self.assertAlmostEqual(by_key[("PWR", "one")].net_duration_s, 0.0, places=5)
+        # PWR:two encloses TIME:twothree START -> 2 prints -> 20 ms - 20 ms = 0 ms.
+        self.assertEqual(by_key[("PWR", "two")].overhead_prints, 2)
+        self.assertAlmostEqual(by_key[("PWR", "two")].net_duration_s, 0.0, places=5)
+        # PWR:three has 1 print (20 ms - 10 ms = 10 ms net).
+        self.assertEqual(by_key[("PWR", "three")].overhead_prints, 1)
+        self.assertAlmostEqual(by_key[("PWR", "three")].net_duration_s, 0.010, places=5)
+        # TIME:twothree encloses 3 inner PWR events + END -> 4 prints (50 - 40 = 10 ms).
+        self.assertEqual(by_key[("TIME", "twothree")].overhead_prints, 4)
+        self.assertAlmostEqual(
+            by_key[("TIME", "twothree")].net_duration_s, 0.010, places=5
+        )
+
+        # Even when filtering to TIME only, inner PWR prints still count.
+        time_only = parse_profile_lines(calib_lines, prefixes=["TIME"])
+        self.assertEqual(time_only.spans[0].overhead_prints, 4)
+        self.assertAlmostEqual(time_only.spans[0].net_duration_s, 0.010, places=5)
+
+        # Disabling calibration or including CALIB spans works cleanly.
+        no_calib = parse_profile_lines(calib_lines, use_calib=False)
+        self.assertIsNone(no_calib.calib_overhead_s)
+        self.assertAlmostEqual(no_calib.spans[0].net_duration_s, 0.010, places=5)
+
+        with_calib = parse_profile_lines(calib_lines, include_calib=True)
+        self.assertIn("CALIB", with_calib.prefixes)
+
+        summary = compute_profile_summary(trace)
+        report = format_summary_report(summary)
+        self.assertIn("Print overhead (CALIB)", report)
+        self.assertIn("Net (ms)", report)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plot_path = Path(tmp) / "calib_plot.png"
+            fig = plot_profile(summary, output_path=plot_path, show=False)
+            self.assertGreater(plot_path.stat().st_size, 0)
+            matplotlib.pyplot.close(fig)
+
+    def test_calib_per_byte_linear_model(self) -> None:
+        """Fit fixed + per-byte print overhead from small/medium/large CALIB."""
+        self.assertIsNone(fit_calib_model([]))
+        single = fit_calib_model([(32, 0.008)])
+        assert single is not None
+        self.assertEqual(single, CalibModel(0.008, 0.0, 1, (32,)))
+        self.assertAlmostEqual(single.estimate_s(100), 0.008, places=6)
+
+        small_name = "SMALL_032"
+        med_name = "MEDIUM_064_" + "X" * 30
+        large_name = "LARGE_128_" + "X" * 95
+        calib_lines = [
+            f"[2026-12-10T15:18:37.500000-08:00] PROFILE c:0 CALIB {small_name} START",
+            f"[2026-12-10T15:18:37.508200-08:00] PROFILE c:0 CALIB {small_name} END",
+            f"[2026-12-10T15:18:37.520000-08:00] PROFILE c:0 CALIB {med_name} START",
+            f"[2026-12-10T15:18:37.531400-08:00] PROFILE c:0 CALIB {med_name} END",
+            f"[2026-12-10T15:18:37.550000-08:00] PROFILE c:0 CALIB {large_name} START",
+            f"[2026-12-10T15:18:37.567800-08:00] PROFILE c:0 CALIB {large_name} END",
+            *SAMPLE_PROFILE_LINES,
+        ]
+        trace = parse_profile_lines(calib_lines)
+        self.assertEqual(trace.calib_count, 3)
+        assert trace.calib_model is not None
+        self.assertEqual(trace.calib_model.byte_lengths, (32, 64, 128))
+        self.assertEqual(trace.calib_model.sample_count, 3)
+        self.assertAlmostEqual(trace.calib_model.intercept_s, 0.005, places=6)
+        self.assertAlmostEqual(trace.calib_model.slope_s_per_byte, 0.0001, places=7)
+
+        # Verify wire byte length calculation matches CALIB END sizes when kept.
+        with_calib = parse_profile_lines(calib_lines, include_calib=True)
+        calib_ends = [
+            ev for ev in with_calib.events if ev.prefix == "CALIB" and ev.kind == "END"
+        ]
+        self.assertEqual(
+            [profile_event_byte_length(ev) for ev in calib_ends],
+            [32, 64, 128],
+        )
+
+        by_key = {(sp.prefix, sp.name): sp for sp in trace.spans}
+        # PWR:one encloses only its own 30 B END (5.0 + 3.0 = 8.0 ms overhead).
+        self.assertEqual(by_key[("PWR", "one")].overhead_bytes, 30)
+        self.assertAlmostEqual(by_key[("PWR", "one")].overhead_s, 0.0080, places=5)
+        self.assertAlmostEqual(by_key[("PWR", "one")].net_duration_s, 0.0020, places=5)
+        # PWR:two encloses TIME:twothree START (38 B) + PWR:two END (30 B) = 68 B.
+        self.assertEqual(by_key[("PWR", "two")].overhead_bytes, 68)
+        self.assertAlmostEqual(by_key[("PWR", "two")].overhead_s, 0.0168, places=5)
+        self.assertAlmostEqual(by_key[("PWR", "two")].net_duration_s, 0.0032, places=5)
+        # TIME:twothree encloses 3 inner PWR events + END = 132 B, 33.2 ms overhead.
+        self.assertEqual(by_key[("TIME", "twothree")].overhead_prints, 4)
+        self.assertEqual(by_key[("TIME", "twothree")].overhead_bytes, 132)
+        self.assertAlmostEqual(
+            by_key[("TIME", "twothree")].overhead_s, 0.0332, places=5
+        )
+        self.assertAlmostEqual(
+            by_key[("TIME", "twothree")].net_duration_s, 0.0168, places=5
+        )
+
+        summary = compute_profile_summary(trace)
+        report = format_summary_report(summary)
+        self.assertIn("Print overhead (CALIB)", report)
+        self.assertIn("32, 64, 128 B", report)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "summary.json"
+            export_summary(summary, json_path)
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["calib_model"]["byte_lengths"], [32, 64, 128])
+            self.assertAlmostEqual(
+                payload["calib_model"]["intercept_s"], 0.005, places=6
+            )
+            self.assertAlmostEqual(
+                payload["calib_model"]["slope_s_per_byte"], 0.0001, places=7
+            )
+
+            plot_path = Path(tmp) / "calib_linear_plot.png"
+            fig = plot_profile(summary, output_path=plot_path, show=False)
+            assert fig._suptitle is not None
+            self.assertIn("ms/B", fig._suptitle.get_text())
+            self.assertGreater(plot_path.stat().st_size, 0)
+            matplotlib.pyplot.close(fig)
 
 
 class TestSMUAndSync(unittest.TestCase):

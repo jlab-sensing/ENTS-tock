@@ -140,6 +140,11 @@ Pass `--log-dir logs/` to also save per-device timestamped `.txt` files, or
 ents profile capture_stm32.txt --prefix PWR TIME
 ```
 
+When the firmware calls `profile_init()`, `ents profile` automatically uses
+the resulting `CALIB` spans (small, medium, and large byte lengths) to fit a
+fixed + per-byte serial print overhead model and subtract it from each task
+(override with `--calib-overhead <ms>` or disable with `--no-calib`).
+
 Attach a collected Keithley or generic SMU CSV trace and synchronize clocks:
 
 ```bash

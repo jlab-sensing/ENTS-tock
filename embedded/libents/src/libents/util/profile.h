@@ -64,6 +64,15 @@ extern "C" {
 #endif
 
 /**
+ * @brief Calibrates time to print messages.
+ *
+ * Sends small (32 B), medium (64 B), and large (128 B) calibration message
+ * pairs back to back so an external profiler can fit fixed and per-byte
+ * serial printing overhead.
+ */
+void profile_init(void);
+
+/**
  * @brief Function to record start of a task.
  *
  * @param prefix Profile category.

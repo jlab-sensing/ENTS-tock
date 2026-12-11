@@ -81,8 +81,8 @@ def _choose_plot_window(
                 lo = min(s_min, smu_min)
                 hi = max(s_max, smu_max)
                 span = max(hi - lo, 1e-6)
-                return lo - span * 0.03, hi + span * 0.14
-        return s_min - s_span * 0.03, s_max + s_span * 0.14
+                return lo - span * 0.03, hi + span * 0.24
+        return s_min - s_span * 0.03, s_max + s_span * 0.24
 
     all_xs = list(span_xs)
     if synced_smu is not None and len(synced_smu.time_s) > 0:
@@ -92,7 +92,7 @@ def _choose_plot_window(
     lo = min(all_xs)
     hi = max(all_xs)
     span = max(hi - lo, 1e-6)
-    return lo - span * 0.03, hi + span * 0.14
+    return lo - span * 0.03, hi + span * 0.24
 
 
 def _choose_time_scale(
@@ -145,6 +145,7 @@ def _plot_timeline(
 
     spans = summary.trace.spans
     annotate_bars = len(spans) <= 24
+    has_calib = summary.trace.calib_overhead_s is not None
     if t_scale == 1000.0:
         dur_unit = "ms"
     elif summary.trace.has_timestamps:
@@ -155,29 +156,63 @@ def _plot_timeline(
     for sp in spans:
         y = track_y[(sp.prefix, sp.name)]
         start_x = sp.start_s * t_scale
-        width_x = sp.duration_s * t_scale
-        draw_w = max(width_x, min_width)
+        raw_w = sp.duration_s * t_scale
+        draw_raw_w = max(raw_w, min_width)
         color = colors.get(sp.prefix, _PALETTE[0])
 
-        ax.barh(
-            y,
-            draw_w,
-            left=start_x,
-            height=0.58,
-            color=color,
-            edgecolor="#1e293b",
-            linewidth=0.8,
-            alpha=0.88,
-            zorder=3,
-        )
-        if annotate_bars:
-            dur_str = (
-                f"{sp.duration_s * t_scale:.2f} {dur_unit}"
-                if summary.trace.has_timestamps
-                else f"{sp.duration_s:.0f}"
+        if has_calib and sp.overhead_s > 0.0:
+            # Show full measured interval hatched for print overhead, and solid
+            # foreground bar for net execution duration.
+            ax.barh(
+                y,
+                draw_raw_w,
+                left=start_x,
+                height=0.58,
+                color=color,
+                edgecolor="#475569",
+                linewidth=0.8,
+                hatch="///",
+                alpha=0.28,
+                zorder=2,
             )
+            net_w = sp.net_duration_s * t_scale
+            if net_w > 0.0:
+                ax.barh(
+                    y,
+                    max(net_w, min_width),
+                    left=start_x,
+                    height=0.58,
+                    color=color,
+                    edgecolor="#1e293b",
+                    linewidth=0.9,
+                    alpha=0.92,
+                    zorder=3,
+                )
+        else:
+            ax.barh(
+                y,
+                draw_raw_w,
+                left=start_x,
+                height=0.58,
+                color=color,
+                edgecolor="#1e293b",
+                linewidth=0.8,
+                alpha=0.88,
+                zorder=3,
+            )
+
+        if annotate_bars:
+            if has_calib and sp.overhead_s > 0.0 and summary.trace.has_timestamps:
+                dur_str = (
+                    f"{sp.net_duration_s * t_scale:.2f} {dur_unit} net "
+                    f"({sp.duration_s * t_scale:.2f} raw)"
+                )
+            elif summary.trace.has_timestamps:
+                dur_str = f"{sp.duration_s * t_scale:.2f} {dur_unit}"
+            else:
+                dur_str = f"{sp.duration_s:.0f}"
             ax.text(
-                start_x + draw_w + x_span * 0.012,
+                start_x + draw_raw_w + x_span * 0.012,
                 y,
                 dur_str,
                 va="center",
@@ -208,12 +243,21 @@ def _plot_timeline(
     legend_handles = [
         Patch(facecolor=colors[p], edgecolor="#1e293b", label=p) for p in colors
     ]
+    if has_calib:
+        legend_handles.append(
+            Patch(
+                facecolor="#e2e8f0",
+                edgecolor="#475569",
+                hatch="///",
+                label="Print overhead (CALIB)",
+            )
+        )
     if legend_handles:
         ax.legend(
             handles=legend_handles,
-            title="Prefix",
+            title="Legend",
             loc="upper right",
-            framealpha=0.9,
+            framealpha=0.92,
             fontsize=8,
             title_fontsize=8,
         )
@@ -363,41 +407,96 @@ def _plot_task_breakdown(
         ax.set_xlabel(f"Total Energy ({e_unit})")
         ax.set_title("Energy & Average Power by Task")
     else:
-        durs = [ts.total_duration_s * t_scale for ts in ordered]
+        raw_durs = [ts.total_duration_s * t_scale for ts in ordered]
+        net_durs = [ts.total_net_duration_s * t_scale for ts in ordered]
+        has_calib = summary.trace.calib_overhead_s is not None
         dur_unit = (
             "ms"
             if t_scale == 1000.0
             else ("s" if summary.trace.has_timestamps else "idx")
         )
-        ax.barh(
-            range(len(ordered)),
-            durs,
-            color=bar_colors,
-            edgecolor="#1e293b",
-            linewidth=0.8,
-            height=0.58,
-            alpha=0.88,
-            zorder=3,
-        )
-        max_d = max(durs, default=1.0) or 1.0
-        for idx, ts in enumerate(ordered):
-            suffix = f" (n={ts.count})" if ts.count > 1 else ""
-            text = (
-                f"{durs[idx]:.2f} {dur_unit}{suffix}"
-                if summary.trace.has_timestamps
-                else f"{durs[idx]:.0f}{suffix}"
+        if has_calib:
+            ax.barh(
+                range(len(ordered)),
+                raw_durs,
+                color=bar_colors,
+                edgecolor="#475569",
+                linewidth=0.8,
+                height=0.58,
+                hatch="///",
+                alpha=0.28,
+                zorder=2,
             )
+            ax.barh(
+                range(len(ordered)),
+                net_durs,
+                color=bar_colors,
+                edgecolor="#1e293b",
+                linewidth=0.9,
+                height=0.58,
+                alpha=0.92,
+                zorder=3,
+            )
+        else:
+            ax.barh(
+                range(len(ordered)),
+                raw_durs,
+                color=bar_colors,
+                edgecolor="#1e293b",
+                linewidth=0.8,
+                height=0.58,
+                alpha=0.88,
+                zorder=3,
+            )
+
+        max_d = max(raw_durs, default=1.0) or 1.0
+        for idx, ts in enumerate(ordered):
+            suffix = f", n={ts.count}" if ts.count > 1 else ""
+            if has_calib and summary.trace.has_timestamps:
+                text = (
+                    f"{net_durs[idx]:.2f} {dur_unit} net "
+                    f"({raw_durs[idx]:.2f} raw, {ts.overhead_prints}p{suffix})"
+                )
+            elif summary.trace.has_timestamps:
+                n_sfx = f" (n={ts.count})" if ts.count > 1 else ""
+                text = f"{raw_durs[idx]:.2f} {dur_unit}{n_sfx}"
+            else:
+                n_sfx = f" (n={ts.count})" if ts.count > 1 else ""
+                text = f"{raw_durs[idx]:.0f}{n_sfx}"
             ax.text(
-                durs[idx] + max_d * 0.015,
+                raw_durs[idx] + max_d * 0.015,
                 idx,
                 text,
                 va="center",
                 ha="left",
                 fontsize=8,
             )
-        ax.set_xlim(0.0, max_d * 1.25)
-        ax.set_xlabel(f"Total Duration ({dur_unit})")
-        ax.set_title("Execution Duration by Task")
+        ax.set_xlim(0.0, max_d * (1.50 if has_calib else 1.25))
+        ax.set_xlabel(f"Duration ({dur_unit})")
+        ax.set_title(
+            "Execution Duration by Task (Net vs Raw)"
+            if has_calib
+            else "Execution Duration by Task"
+        )
+        if has_calib:
+            ax.legend(
+                handles=[
+                    Patch(
+                        facecolor="#1f77b4",
+                        edgecolor="#1e293b",
+                        label="Net (overhead-corrected)",
+                    ),
+                    Patch(
+                        facecolor="#e2e8f0",
+                        edgecolor="#475569",
+                        hatch="///",
+                        label="Print overhead (CALIB)",
+                    ),
+                ],
+                loc="upper right",
+                fontsize=8,
+                framealpha=0.92,
+            )
 
     ax.set_yticks(range(len(ordered)))
     ax.set_yticklabels(labels)
@@ -488,6 +587,16 @@ def plot_profile(
     fig_title = title or "ENTS Execution Profile"
     if summary.trace.prefixes:
         fig_title += f" ({', '.join(summary.trace.prefixes)})"
+    if summary.trace.calib_overhead_s is not None and summary.trace.has_timestamps:
+        model = summary.trace.calib_model
+        if model is not None and model.slope_s_per_byte > 0.0:
+            fig_title += (
+                f" — Overhead: {model.intercept_s * 1000.0:.2f} ms + "
+                f"{model.slope_s_per_byte * 1000.0:.3f} ms/B"
+            )
+        else:
+            calib_ms = summary.trace.calib_overhead_s * 1000.0
+            fig_title += f" — Print Overhead: {calib_ms:.2f} ms/msg"
     fig.suptitle(fig_title, fontsize=13, fontweight="bold")
 
     if output_path is not None:

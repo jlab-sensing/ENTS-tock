@@ -222,6 +222,22 @@ def configure_profile_parser(parser: argparse.ArgumentParser) -> None:
         help="Plot the full SMU trace span instead of zooming to tasks.",
     )
     parser.add_argument(
+        "--no-calib",
+        action="store_true",
+        help="Do not subtract CALIB print overhead from task durations.",
+    )
+    parser.add_argument(
+        "--calib-overhead",
+        type=float,
+        default=None,
+        help="Override per-print serial overhead in milliseconds.",
+    )
+    parser.add_argument(
+        "--include-calib",
+        action="store_true",
+        help="Include CALIB spans in plotted/summarized prefixes.",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -330,7 +346,18 @@ def _capture_live_session(
         save_smu_csv(smu_trace, args.smu_save)
         logger.info("Saved SMU trace to %s", args.smu_save)
 
-    profile = parse_profile_lines(captured_lines, prefixes=args.prefix)
+    calib_overhead_s = (
+        args.calib_overhead / 1000.0
+        if getattr(args, "calib_overhead", None) is not None
+        else None
+    )
+    profile = parse_profile_lines(
+        captured_lines,
+        prefixes=args.prefix,
+        use_calib=not getattr(args, "no_calib", False),
+        calib_overhead_s=calib_overhead_s,
+        include_calib=getattr(args, "include_calib", False),
+    )
     return profile, smu_trace
 
 
@@ -373,6 +400,14 @@ def handle_profile_cli(args: argparse.Namespace) -> int:
         )
         return 1
 
+    calib_overhead_s = (
+        args.calib_overhead / 1000.0
+        if getattr(args, "calib_overhead", None) is not None
+        else None
+    )
+    use_calib = not getattr(args, "no_calib", False)
+    include_calib = getattr(args, "include_calib", False)
+
     smu_trace: SMUTrace | None = None
     try:
         if args.inputs:
@@ -380,13 +415,22 @@ def handle_profile_cli(args: argparse.Namespace) -> int:
                 profile = parse_profile_lines(
                     sys.stdin.read().splitlines(),
                     prefixes=args.prefix,
+                    use_calib=use_calib,
+                    calib_overhead_s=calib_overhead_s,
+                    include_calib=include_calib,
                 )
             else:
                 if "-" in args.inputs:
                     logger.error("'-' stdin cannot be combined with file paths.")
                     return 1
                 paths = [Path(p) for p in args.inputs]
-                profile = parse_profile_files(paths, prefixes=args.prefix)
+                profile = parse_profile_files(
+                    paths,
+                    prefixes=args.prefix,
+                    use_calib=use_calib,
+                    calib_overhead_s=calib_overhead_s,
+                    include_calib=include_calib,
+                )
         else:
             profile, smu_trace = _capture_live_session(args)
 

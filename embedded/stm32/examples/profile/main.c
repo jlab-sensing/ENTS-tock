@@ -35,6 +35,8 @@ void func_three(void) {
 
 
 int main(void) {
+  profile_init();
+
   // Print using provided logging library
   ulog_info("Profile Example");
 

@@ -60,12 +60,18 @@ class TaskStats:
         prefix: Profile category prefix.
         name: Task identifier name.
         count: Number of completed invocations.
-        total_duration_s: Sum of execution durations in seconds.
-        mean_duration_s: Mean duration in seconds.
-        min_duration_s: Minimum duration in seconds.
-        max_duration_s: Maximum duration in seconds.
-        std_duration_s: Sample/population standard deviation of durations.
+        total_duration_s: Sum of raw execution durations in seconds.
+        mean_duration_s: Mean raw duration in seconds.
+        min_duration_s: Minimum raw duration in seconds.
+        max_duration_s: Maximum raw duration in seconds.
+        std_duration_s: Standard deviation of raw durations.
         pct_window: Percentage of the total profiled wall-clock window.
+        total_net_duration_s: Sum of overhead-corrected durations in seconds.
+        mean_net_duration_s: Mean overhead-corrected duration in seconds.
+        min_net_duration_s: Minimum overhead-corrected duration in seconds.
+        max_net_duration_s: Maximum overhead-corrected duration in seconds.
+        overhead_prints: Total ``PROFILE`` serial prints during invocations.
+        total_overhead_s: Total estimated print overhead across invocations.
         total_energy_j: Total energy consumed across covered spans in joules.
         mean_energy_j: Mean energy per invocation in joules.
         mean_power_w: Time-weighted mean power in watts.
@@ -85,6 +91,12 @@ class TaskStats:
     max_duration_s: float
     std_duration_s: float
     pct_window: float
+    total_net_duration_s: float = 0.0
+    mean_net_duration_s: float = 0.0
+    min_net_duration_s: float = 0.0
+    max_net_duration_s: float = 0.0
+    overhead_prints: int = 0
+    total_overhead_s: float = 0.0
     total_energy_j: float | None = None
     mean_energy_j: float | None = None
     mean_power_w: float | None = None
@@ -103,11 +115,18 @@ class PrefixStats:
         prefix: Profile category prefix (for example ``PWR`` or ``TIME``).
         task_count: Number of distinct task names under this prefix.
         invocation_count: Total completed invocations under this prefix.
-        total_duration_s: Sum of task durations under this prefix.
-        wall_duration_s: Union wall-clock time covered by tasks in this prefix.
-        mean_duration_s: Mean task duration in seconds.
-        min_duration_s: Minimum task duration in seconds.
-        max_duration_s: Maximum task duration in seconds.
+        total_duration_s: Sum of raw task durations under this prefix.
+        wall_duration_s: Union wall-clock time covered by raw tasks.
+        mean_duration_s: Mean raw task duration in seconds.
+        min_duration_s: Minimum raw task duration in seconds.
+        max_duration_s: Maximum raw task duration in seconds.
+        total_net_duration_s: Sum of overhead-corrected task durations.
+        wall_net_duration_s: Union wall-clock time of net execution intervals.
+        mean_net_duration_s: Mean overhead-corrected task duration.
+        min_net_duration_s: Minimum overhead-corrected task duration.
+        max_net_duration_s: Maximum overhead-corrected task duration.
+        overhead_prints: Total ``PROFILE`` serial prints under this prefix.
+        total_overhead_s: Total estimated serial print overhead in seconds.
         total_energy_j: Energy integrated over the merged prefix intervals.
         mean_power_w: Time-weighted mean power over merged prefix intervals.
         peak_power_w: Peak power observed within prefix intervals.
@@ -121,6 +140,13 @@ class PrefixStats:
     mean_duration_s: float
     min_duration_s: float
     max_duration_s: float
+    total_net_duration_s: float = 0.0
+    wall_net_duration_s: float = 0.0
+    mean_net_duration_s: float = 0.0
+    min_net_duration_s: float = 0.0
+    max_net_duration_s: float = 0.0
+    overhead_prints: int = 0
+    total_overhead_s: float = 0.0
     total_energy_j: float | None = None
     mean_power_w: float | None = None
     peak_power_w: float | None = None
@@ -292,6 +318,7 @@ def compute_profile_summary(
     task_stats: list[TaskStats] = []
     for (prefix, name), items in grouped_tasks.items():
         durs = np.asarray([m.span.duration_s for m in items], dtype=np.float64)
+        net_durs = np.asarray([m.span.net_duration_s for m in items], dtype=np.float64)
         total_dur = float(np.sum(durs))
         pct = 100.0 * total_dur / window_duration_s if window_duration_s > 0.0 else 0.0
 
@@ -367,6 +394,12 @@ def compute_profile_summary(
                 max_duration_s=float(np.max(durs)),
                 std_duration_s=float(np.std(durs)),
                 pct_window=pct,
+                total_net_duration_s=float(np.sum(net_durs)),
+                mean_net_duration_s=float(np.mean(net_durs)),
+                min_net_duration_s=float(np.min(net_durs)),
+                max_net_duration_s=float(np.max(net_durs)),
+                overhead_prints=sum(m.span.overhead_prints for m in items),
+                total_overhead_s=sum(m.span.overhead_s for m in items),
                 total_energy_j=energy_total,
                 mean_energy_j=mean_energy,
                 mean_power_w=mean_power,
@@ -381,8 +414,13 @@ def compute_profile_summary(
     prefix_stats: list[PrefixStats] = []
     for prefix, items in grouped_prefix.items():
         durs = np.asarray([m.span.duration_s for m in items], dtype=np.float64)
+        net_durs = np.asarray([m.span.net_duration_s for m in items], dtype=np.float64)
         merged = _merge_intervals([(m.span.start_s, m.span.end_s) for m in items])
         wall_dur = sum(end - start for start, end in merged)
+        merged_net = _merge_intervals(
+            [(m.span.start_s, m.span.start_s + m.span.net_duration_s) for m in items]
+        )
+        wall_net_dur = sum(end - start for start, end in merged_net)
         unique_names = {m.span.name for m in items}
 
         p_energy: float | None = None
@@ -422,6 +460,13 @@ def compute_profile_summary(
                 mean_duration_s=float(np.mean(durs)),
                 min_duration_s=float(np.min(durs)),
                 max_duration_s=float(np.max(durs)),
+                total_net_duration_s=float(np.sum(net_durs)),
+                wall_net_duration_s=wall_net_dur,
+                mean_net_duration_s=float(np.mean(net_durs)),
+                min_net_duration_s=float(np.min(net_durs)),
+                max_net_duration_s=float(np.max(net_durs)),
+                overhead_prints=sum(m.span.overhead_prints for m in items),
+                total_overhead_s=sum(m.span.overhead_s for m in items),
                 total_energy_j=p_energy,
                 mean_power_w=p_mean_power,
                 peak_power_w=p_peak_power,
@@ -481,6 +526,7 @@ def format_summary_report(summary: ProfileSummary) -> str:
     has_ts = trace.has_timestamps
     use_ms = has_ts and summary.window_duration_s < 2.0
     t_unit = "ms" if use_ms else ("s" if has_ts else "idx")
+    has_calib = trace.calib_overhead_s is not None
 
     max_power = max(
         (ts.peak_power_w for ts in summary.task_stats if ts.peak_power_w is not None),
@@ -503,6 +549,27 @@ def format_summary_report(summary: ProfileSummary) -> str:
         lines.append(f"Profile window: {win_str} {t_unit}")
     else:
         lines.append("Timing: No timestamps in input; durations shown in line indices.")
+    if has_calib and trace.calib_overhead_s is not None:
+        model = trace.calib_model
+        if model is not None and model.slope_s_per_byte > 0.0:
+            t_mul = 1000.0 if use_ms else 1.0
+            lengths = ", ".join(str(b) for b in model.byte_lengths)
+            lines.append(
+                f"Print overhead (CALIB): "
+                f"{model.intercept_s * t_mul:.3f} {t_unit} + "
+                f"{model.slope_s_per_byte * t_mul:.4f} {t_unit}/byte "
+                f"(from {trace.calib_count} CALIB span(s): {lengths} B)"
+            )
+        else:
+            calib_str = _format_duration_col(trace.calib_overhead_s, use_ms, has_ts)
+            src_note = (
+                f"from {trace.calib_count} CALIB span(s)"
+                if trace.calib_count > 0
+                else "manual override"
+            )
+            lines.append(
+                f"Print overhead (CALIB): {calib_str} {t_unit}/print ({src_note})"
+            )
     if summary.sync_note:
         lines.append(f"SMU Sync: {summary.sync_note}")
     if trace.unmatched_starts or trace.unmatched_ends:
@@ -516,31 +583,55 @@ def format_summary_report(summary: ProfileSummary) -> str:
         return "\n".join(lines)
 
     # Prefix summary table
-    p_headers = [
-        "Prefix",
-        "Tasks",
-        "Runs",
-        f"Total ({t_unit})",
-        f"Wall ({t_unit})",
-        f"Mean ({t_unit})",
-        f"Min ({t_unit})",
-        f"Max ({t_unit})",
-    ]
+    if has_calib:
+        p_headers = [
+            "Prefix",
+            "Tasks",
+            "Runs",
+            f"Raw ({t_unit})",
+            "Prints",
+            f"Overhead ({t_unit})",
+            f"Net ({t_unit})",
+            f"Wall Net ({t_unit})",
+        ]
+    else:
+        p_headers = [
+            "Prefix",
+            "Tasks",
+            "Runs",
+            f"Total ({t_unit})",
+            f"Wall ({t_unit})",
+            f"Mean ({t_unit})",
+            f"Min ({t_unit})",
+            f"Max ({t_unit})",
+        ]
     if summary.has_power:
         p_headers.extend([f"Mean ({p_unit})", f"Peak ({p_unit})", f"Energy ({e_unit})"])
 
     p_rows: list[list[str]] = []
     for ps in summary.prefix_stats:
-        row = [
-            ps.prefix,
-            str(ps.task_count),
-            str(ps.invocation_count),
-            _format_duration_col(ps.total_duration_s, use_ms, has_ts),
-            _format_duration_col(ps.wall_duration_s, use_ms, has_ts),
-            _format_duration_col(ps.mean_duration_s, use_ms, has_ts),
-            _format_duration_col(ps.min_duration_s, use_ms, has_ts),
-            _format_duration_col(ps.max_duration_s, use_ms, has_ts),
-        ]
+        if has_calib:
+            row = [
+                ps.prefix,
+                str(ps.task_count),
+                str(ps.invocation_count),
+                _format_duration_col(ps.total_duration_s, use_ms, has_ts),
+                str(ps.overhead_prints),
+                _format_duration_col(ps.total_overhead_s, use_ms, has_ts),
+                _format_duration_col(ps.total_net_duration_s, use_ms, has_ts),
+                _format_duration_col(ps.wall_net_duration_s, use_ms, has_ts),
+            ]
+        else:
+            row = [
+                ps.prefix,
+                str(ps.task_count),
+                str(ps.invocation_count),
+                _format_duration_col(ps.total_duration_s, use_ms, has_ts),
+                _format_duration_col(ps.wall_duration_s, use_ms, has_ts),
+                _format_duration_col(ps.mean_duration_s, use_ms, has_ts),
+                _format_duration_col(ps.min_duration_s, use_ms, has_ts),
+                _format_duration_col(ps.max_duration_s, use_ms, has_ts),
+            ]
         if summary.has_power:
             row.extend(
                 [
@@ -561,16 +652,29 @@ def format_summary_report(summary: ProfileSummary) -> str:
     lines.append(_format_table(p_headers, p_rows))
 
     # Task summary table
-    t_headers = [
-        "Prefix",
-        "Task",
-        "Runs",
-        f"Total ({t_unit})",
-        f"Mean ({t_unit})",
-        f"Min ({t_unit})",
-        f"Max ({t_unit})",
-        "Window (%)",
-    ]
+    if has_calib:
+        t_headers = [
+            "Prefix",
+            "Task",
+            "Runs",
+            f"Raw ({t_unit})",
+            "Prints",
+            f"Overhead ({t_unit})",
+            f"Net ({t_unit})",
+            f"Mean Net ({t_unit})",
+            "Window (%)",
+        ]
+    else:
+        t_headers = [
+            "Prefix",
+            "Task",
+            "Runs",
+            f"Total ({t_unit})",
+            f"Mean ({t_unit})",
+            f"Min ({t_unit})",
+            f"Max ({t_unit})",
+            "Window (%)",
+        ]
     if summary.has_power:
         t_headers.extend(
             [
@@ -583,16 +687,29 @@ def format_summary_report(summary: ProfileSummary) -> str:
 
     t_rows: list[list[str]] = []
     for ts in summary.task_stats:
-        row = [
-            ts.prefix,
-            ts.name,
-            str(ts.count),
-            _format_duration_col(ts.total_duration_s, use_ms, has_ts),
-            _format_duration_col(ts.mean_duration_s, use_ms, has_ts),
-            _format_duration_col(ts.min_duration_s, use_ms, has_ts),
-            _format_duration_col(ts.max_duration_s, use_ms, has_ts),
-            f"{ts.pct_window:.1f}%",
-        ]
+        if has_calib:
+            row = [
+                ts.prefix,
+                ts.name,
+                str(ts.count),
+                _format_duration_col(ts.total_duration_s, use_ms, has_ts),
+                str(ts.overhead_prints),
+                _format_duration_col(ts.total_overhead_s, use_ms, has_ts),
+                _format_duration_col(ts.total_net_duration_s, use_ms, has_ts),
+                _format_duration_col(ts.mean_net_duration_s, use_ms, has_ts),
+                f"{ts.pct_window:.1f}%",
+            ]
+        else:
+            row = [
+                ts.prefix,
+                ts.name,
+                str(ts.count),
+                _format_duration_col(ts.total_duration_s, use_ms, has_ts),
+                _format_duration_col(ts.mean_duration_s, use_ms, has_ts),
+                _format_duration_col(ts.min_duration_s, use_ms, has_ts),
+                _format_duration_col(ts.max_duration_s, use_ms, has_ts),
+                f"{ts.pct_window:.1f}%",
+            ]
         if summary.has_power:
             row.extend(
                 [
@@ -631,6 +748,18 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
         payload = {
             "window_duration_s": summary.window_duration_s,
             "has_timestamps": summary.trace.has_timestamps,
+            "calib_overhead_s": summary.trace.calib_overhead_s,
+            "calib_count": summary.trace.calib_count,
+            "calib_model": (
+                {
+                    "intercept_s": summary.trace.calib_model.intercept_s,
+                    "slope_s_per_byte": summary.trace.calib_model.slope_s_per_byte,
+                    "sample_count": summary.trace.calib_model.sample_count,
+                    "byte_lengths": list(summary.trace.calib_model.byte_lengths),
+                }
+                if summary.trace.calib_model is not None
+                else None
+            ),
             "has_power": summary.has_power,
             "sync_note": summary.sync_note,
             "prefixes": [
@@ -643,6 +772,13 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
                     "mean_duration_s": ps.mean_duration_s,
                     "min_duration_s": ps.min_duration_s,
                     "max_duration_s": ps.max_duration_s,
+                    "total_net_duration_s": ps.total_net_duration_s,
+                    "wall_net_duration_s": ps.wall_net_duration_s,
+                    "mean_net_duration_s": ps.mean_net_duration_s,
+                    "min_net_duration_s": ps.min_net_duration_s,
+                    "max_net_duration_s": ps.max_net_duration_s,
+                    "overhead_prints": ps.overhead_prints,
+                    "total_overhead_s": ps.total_overhead_s,
                     "total_energy_j": ps.total_energy_j,
                     "mean_power_w": ps.mean_power_w,
                     "peak_power_w": ps.peak_power_w,
@@ -660,6 +796,12 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
                     "max_duration_s": ts.max_duration_s,
                     "std_duration_s": ts.std_duration_s,
                     "pct_window": ts.pct_window,
+                    "total_net_duration_s": ts.total_net_duration_s,
+                    "mean_net_duration_s": ts.mean_net_duration_s,
+                    "min_net_duration_s": ts.min_net_duration_s,
+                    "max_net_duration_s": ts.max_net_duration_s,
+                    "overhead_prints": ts.overhead_prints,
+                    "total_overhead_s": ts.total_overhead_s,
                     "total_energy_j": ts.total_energy_j,
                     "mean_energy_j": ts.mean_energy_j,
                     "mean_power_w": ts.mean_power_w,
@@ -688,6 +830,12 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
                 "max_duration_s",
                 "std_duration_s",
                 "pct_window",
+                "total_net_duration_s",
+                "mean_net_duration_s",
+                "min_net_duration_s",
+                "max_net_duration_s",
+                "overhead_prints",
+                "total_overhead_s",
                 "total_energy_j",
                 "mean_energy_j",
                 "mean_power_w",
@@ -710,6 +858,12 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
                     ts.max_duration_s,
                     ts.std_duration_s,
                     ts.pct_window,
+                    ts.total_net_duration_s,
+                    ts.mean_net_duration_s,
+                    ts.min_net_duration_s,
+                    ts.max_net_duration_s,
+                    ts.overhead_prints,
+                    ts.total_overhead_s,
                     ts.total_energy_j,
                     ts.mean_energy_j,
                     ts.mean_power_w,
