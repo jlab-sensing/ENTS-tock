@@ -20,7 +20,7 @@
  *
  * @date 2026-12-10
  * @author John Madden
- * @file power.h
+ * @file profile.h
  */
 
 #pragma once
@@ -28,8 +28,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#include <stdio.h>
 
 #ifndef PROFILE_ENABLE
 #define PROFILE_ENABLE 1
@@ -41,53 +39,80 @@ extern "C" {
  */
 
 
+#if PROFILE_ENABLE
+#define PROFILE_INIT(name) profile_init(name)
+#else
+#define PROFILE_INIT(name) ((void) 0)
+#endif
+
 /**
- * @brief Records the start of a task.
+ * @brief Records the start of a task using the global app prefix.
  *
- * @param prefix Profile category.
  * @param name Name of task.
  */
 #if PROFILE_ENABLE
-#define PROFILE_START(prefix, name) profile_start_fn(prefix, name, __FILE__, __LINE__);
+#define PROFILE_START(name) profile_start_fn(name, __FILE__, __LINE__);
 #else
-#define PROFILE_START(prefix, name) ((void) 0)
+#define PROFILE_START(name) ((void) 0)
 #endif
 
 /**
- * @brief Records the end of task.
- * @copy details profile_start
+ * @brief Records the end of a task using the global app prefix.
+ * @copydetails PROFILE_START
  */
 #if PROFILE_ENABLE
-#define PROFILE_END(prefix, name) profile_end_fn(prefix, name, __FILE__, __LINE__);
+#define PROFILE_END(name) profile_end_fn(name, __FILE__, __LINE__);
 #else
-#define PROFILE_END(prefix, name) ((void) 0)
+#define PROFILE_END(name) ((void) 0)
 #endif
 
 /**
- * @brief Calibrates time to print messages.
+ * @brief Callback signature for emitting formatted profile messages.
  *
- * Sends small (32 B), medium (64 B), and large (128 B) calibration message
- * pairs back to back so an external profiler can fit fixed and per-byte
- * serial printing overhead.
+ * @param msg Null-terminated formatted profile line (including trailing newline).
  */
-void profile_init(void);
+typedef void (*profile_output_fn_t)(const char* msg);
+
+/**
+ * @brief Overrides the output function used by the profiler.
+ *
+ * By default, profiler messages are written with `printf("%s", msg)`. Pass a
+ * custom callback to route formatted messages to another transport (for
+ * example, `Serial.print` on Arduino/ESP32), or pass `NULL` to restore the
+ * default `printf` output.
+ *
+ * @param output_fn Callback invoked with each formatted profile message, or
+ * `NULL` to restore default `printf` output.
+ */
+void profile_set_output(profile_output_fn_t output_fn);
+
+/**
+ * @brief Configures the global application prefix and calibrates print overhead.
+ *
+ * Sets the prefix used for all subsequent `PROFILE_START` and `PROFILE_END`
+ * events and, when `PROFILE_ENABLE` is non-zero, sends small (32 B), medium
+ * (64 B), and large (128 B) calibration message pairs back to back so an
+ * external profiler can fit fixed and per-byte serial printing overhead.
+ *
+ * @param prefix Global prefix for the application (e.g. `"ESP32"`,
+ * `"STM32_CORE"`). If `NULL` or empty, `"APP"` is used.
+ */
+void profile_init(const char prefix[]);
 
 /**
  * @brief Function to record start of a task.
  *
- * @param prefix Profile category.
  * @param name Name of task.
  * @param file Source filename.
  * @param line Source line.
  */
-void profile_start_fn(const char prefix[], const char name[], const char file[], int line);
-
+void profile_start_fn(const char name[], const char file[], int line);
 
 /**
  * @brief Function to record end of a task.
  * @copydetails profile_start_fn
  */
-void profile_end_fn(const char prefix[], const char name[], const char file[], int line);
+void profile_end_fn(const char name[], const char file[], int line);
 
 /** @} */
 

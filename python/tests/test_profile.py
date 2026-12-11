@@ -107,6 +107,29 @@ class TestProfileParser(unittest.TestCase):
         self.assertEqual(len(untimed.spans), 1)
         self.assertEqual(untimed.spans[0].duration_s, 2.0)
 
+    def test_sequential_start_warning(self) -> None:
+        """Warn when two START messages occur for the same task without END."""
+        lines = [
+            "[2026-12-11T10:30:00.000-08:00] PROFILE main.c:9 PWR one START",
+            "[2026-12-11T10:30:00.010-08:00] PROFILE main.c:15 PWR one START",
+            "[2026-12-11T10:30:00.025-08:00] PROFILE main.c:18 PWR one END",
+        ]
+        with self.assertLogs("ents.profile.parser", level="WARNING") as cm:
+            trace = parse_profile_lines(lines)
+
+        self.assertEqual(len(trace.sequential_starts), 1)
+        self.assertTrue(
+            any("something may be wrong with the code" in msg for msg in cm.output)
+        )
+        summary = compute_profile_summary(trace)
+        report = format_summary_report(summary)
+        self.assertIn("sequential START", report)
+        self.assertIn("PWR:one", report)
+
+        # Nested distinct tasks (e.g. PWR:two + TIME:twothree) should NOT warn.
+        valid_trace = parse_profile_lines(SAMPLE_PROFILE_LINES)
+        self.assertEqual(valid_trace.sequential_starts, ())
+
     def test_parse_multiple_files_sorted(self) -> None:
         """Merge STM32 and ESP32 log files chronologically."""
         with tempfile.TemporaryDirectory() as tmp:

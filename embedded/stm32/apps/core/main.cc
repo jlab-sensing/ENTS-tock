@@ -5,6 +5,7 @@
 #include <libents/proto/sensor.h>
 #include <libents/storage/fifo.h>
 #include <libents/user_config.h>
+#include <libents/util/profile.h>
 #include <libtock-sync/services/alarm.h>
 #include <libtock/kernel/ipc.h>
 #include <libtock/tock.h>
@@ -129,6 +130,10 @@ static void microsd_log_output(ulog_event* ev, void* arg) {
 }
 
 int main(void) {
+  PROFILE_INIT("STM32_CORE");
+
+  PROFILE_START("INIT");
+
   // Setup logging level and prefix
   ulog_output_level_set_all(ULOG_LEVEL_TRACE);
   ulog_prefix_set_fn(ulog_prefix_handler);
@@ -207,6 +212,8 @@ int main(void) {
 
   network_ready = true;
 
+  PROFILE_END("INIT");
+
   while (1) {
     ulog_trace("main loop");
 
@@ -224,7 +231,9 @@ int main(void) {
     // Save data on matched command
     //
 
+
     if (has_data && cmd == 2) {
+      PROFILE_START("SAVE")
       // print out bytes
       //  Get number of bytes in buffer
       ulog_info("Received %d bytes:", meas_buffer_length);
@@ -245,12 +254,15 @@ int main(void) {
       ipc_notify_client(last_pid);
 
       // skip uploads if received ipc call
+      PROFILE_END("SAVE")
       continue;
     }
+    
 
     //
     // Upload data
     //
+    
 
     uint16_t meas_in_buffer = fifo_buffer_len();
 
@@ -263,6 +275,8 @@ int main(void) {
         uint8_t buffer[60] = {};
         int len = get_payload(buffer, sizeof(buffer));
         if (len != 0) {
+          PROFILE_START("UPLOAD");
+
           ulog_debug("Uploading %d bytes", len);
 
           stats.total++;
@@ -275,6 +289,8 @@ int main(void) {
 
             stats.bytes += len;
           }
+
+          PROFILE_END("UPLOAD");
         }
 
         meas_in_buffer = fifo_buffer_len();
@@ -284,6 +300,8 @@ int main(void) {
 
       ulog_debug("Sending heartbeat");
 
+      PROFILE_START("HEARTBEAT")
+
       ret = lorawan_heartbeat();
       if (ret < 0) {
         stats.failed++;
@@ -292,7 +310,10 @@ int main(void) {
         stats.heartbeats++;
         ulog_debug("Heartbeat sent");
       }
+
+      PROFILE_END("HEARTBEAT")
     }
+
 
     //
     // print stats
@@ -424,5 +445,6 @@ static int get_payload(uint8_t* buffer, int size) {
       ulog_error("Could not remove measurement index %d from buffer", j);
     }
   }
+
   return len;
 }

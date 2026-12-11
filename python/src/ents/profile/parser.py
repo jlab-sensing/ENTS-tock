@@ -202,6 +202,9 @@ class ProfileTrace:
         spans: Paired ``TaskSpan`` intervals ordered by start time.
         unmatched_starts: ``START`` events without a matching ``END``.
         unmatched_ends: ``END`` events without a matching ``START``.
+        sequential_starts: Pairs ``(previous_start, new_start)`` where a
+            ``START`` occurred for the same ``(prefix, name)`` and source
+            before an intervening ``END``.
         origin_timestamp: Reference timestamp corresponding to ``t = 0.0``.
         log_start_timestamp: Earliest timestamp seen anywhere in the input.
         log_end_timestamp: Latest timestamp seen anywhere in the input.
@@ -224,6 +227,7 @@ class ProfileTrace:
     calib_overhead_s: float | None = None
     calib_count: int = 0
     calib_model: CalibModel | None = None
+    sequential_starts: tuple[tuple[ProfileEvent, ProfileEvent], ...] = ()
 
     @property
     def prefixes(self) -> tuple[str, ...]:
@@ -508,6 +512,7 @@ def _parse_tagged_lines(
     )
     all_unmatched_starts: list[ProfileEvent] = []
     all_unmatched_ends: list[ProfileEvent] = []
+    all_sequential_starts: list[tuple[ProfileEvent, ProfileEvent]] = []
     raw_spans: list[_RawSpan] = []
 
     for _, _, item in timeline:
@@ -527,6 +532,11 @@ def _parse_tagged_lines(
         ordered_events.append(item)
         key = (item.prefix, item.name)
         if item.kind == "START":
+            same_source_open = [
+                ev for _, ev in open_stacks[key] if ev.source == item.source
+            ]
+            if same_source_open:
+                all_sequential_starts.append((same_source_open[-1], item))
             open_stacks[key].append((pos, item))
         elif item.kind == "END":
             stack = open_stacks[key]
@@ -595,6 +605,20 @@ def _parse_tagged_lines(
         ev for ev in all_unmatched_starts if _keep_prefix(ev.prefix)
     )
     unmatched_ends = tuple(ev for ev in all_unmatched_ends if _keep_prefix(ev.prefix))
+    sequential_starts = tuple(
+        pair for pair in all_sequential_starts if _keep_prefix(pair[1].prefix)
+    )
+    for prev_ev, curr_ev in sequential_starts:
+        logger.warning(
+            "Sequential START for %s:%s (%s:%d after %s:%d without an "
+            "intervening END); something may be wrong with the code.",
+            curr_ev.prefix,
+            curr_ev.name,
+            curr_ev.file,
+            curr_ev.line,
+            prev_ev.file,
+            prev_ev.line,
+        )
 
     origin_dt: datetime | None = None
     if all_timed and filtered_events:
@@ -675,4 +699,5 @@ def _parse_tagged_lines(
         calib_overhead_s=resolved_overhead_s,
         calib_count=calib_count,
         calib_model=calib_model,
+        sequential_starts=sequential_starts,
     )

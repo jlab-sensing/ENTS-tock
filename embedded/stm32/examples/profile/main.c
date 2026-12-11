@@ -6,36 +6,36 @@
 
 
 void func_one(void) {
-  PROFILE_START("PWR", "one");
+  PROFILE_START("one");
 
   libtock_led_on(0);
 
-  PROFILE_END("PWR", "one");
+  PROFILE_END("one");
 }
 
 
 void func_two(void) {
-  PROFILE_START("PWR", "two");
-  PROFILE_START("TIME", "twothree");
+  PROFILE_START("two");
+  PROFILE_START("twothree");
 
   libtock_led_off(0);
 
-  PROFILE_END("PWR", "two");
+  PROFILE_END("two");
 }
 
 void func_three(void) {
-  PROFILE_START("PWR", "three");
+  PROFILE_START("three");
 
   ulog_info("Three happend");
 
-  PROFILE_END("PWR", "three");
-  PROFILE_END("TIME", "twothree");
+  PROFILE_END("three");
+  PROFILE_END("twothree");
 }
 
 
 
 int main(void) {
-  profile_init();
+  profile_init("PWR");
 
   // Print using provided logging library
   ulog_info("Profile Example");

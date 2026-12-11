@@ -11,6 +11,8 @@
 #include <WiFi.h>
 #include <Wire.h>
 
+#include <libents/util/profile.h>
+
 #include "config_server.hpp"
 #include "module_handler.hpp"
 #include "modules/irrigation.hpp"
@@ -18,6 +20,7 @@
 #include "modules/power.hpp"
 #include "modules/wifi.hpp"
 #include "modules/wifi_userconfig.hpp"
+
 
 /** Target device address */
 static const uint8_t dev_addr = 0x20;
@@ -74,6 +77,11 @@ void setup() {
   // Start serial interface
   Serial.begin(115200);
 
+  profile_set_output([](const char* msg) { Serial.print(msg); });
+  PROFILE_START("ESP32");
+
+  PROFILE_START("INIT");
+
   // Create logging interfface
   Log.begin(LOG_LEVEL_TRACE, &Serial);
 
@@ -129,6 +137,8 @@ void setup() {
   } else {
     Log.noticeln("Failed!");
   }
+
+  PROFILE_END("INIT");
 }
 
 /** Loop code */

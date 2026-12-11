@@ -577,6 +577,16 @@ def format_summary_report(summary: ProfileSummary) -> str:
             f"Warnings: {len(trace.unmatched_starts)} unmatched START, "
             f"{len(trace.unmatched_ends)} unmatched END"
         )
+    if trace.sequential_starts:
+        details = ", ".join(
+            f"{curr.prefix}:{curr.name} ({curr.file}:{curr.line} after "
+            f"{prev.file}:{prev.line})"
+            for prev, curr in trace.sequential_starts
+        )
+        lines.append(
+            f"Warning: {len(trace.sequential_starts)} sequential START "
+            f"without END — something may be wrong with the code: {details}"
+        )
 
     if not summary.task_stats:
         lines.append("\nNo completed task spans found.")
@@ -762,6 +772,17 @@ def export_summary(summary: ProfileSummary, path: Path) -> Path:
             ),
             "has_power": summary.has_power,
             "sync_note": summary.sync_note,
+            "sequential_starts": [
+                {
+                    "prefix": curr.prefix,
+                    "name": curr.name,
+                    "previous_file": prev.file,
+                    "previous_line": prev.line,
+                    "current_file": curr.file,
+                    "current_line": curr.line,
+                }
+                for prev, curr in summary.trace.sequential_starts
+            ],
             "prefixes": [
                 {
                     "prefix": ps.prefix,
