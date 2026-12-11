@@ -34,6 +34,14 @@ ifeq ($(HARDCODED_USER_CONFIG), 1)
 	override CPPFLAGS += -DHARDCODED_USER_CONFIG
 endif
 
+# Verbose logging: TRACE level and per-measurement dumps. Off by default, a
+# production build logs INFO and above. Run make clean after changing, make
+# does not rebuild when flags change.
+ENTS_VERBOSE ?= 0
+ifeq ($(ENTS_VERBOSE), 1)
+  override CPPFLAGS += -DENTS_VERBOSE
+endif
+
 # Pad the TBF so the Cortex-M MPU can protect the app's flash. Apps start at
 # 0x08018000, which is only 32 KiB aligned, so the kernel needs the TBF size to
 # be a multiple of 32 KiB. elf2tab only rounds to 16 KiB below 128 KiB, so a

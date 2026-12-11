@@ -177,12 +177,23 @@ void ulog_prefix_handler(ulog_event* ev, char* prefix, size_t prefix_size) {
   snprintf(prefix, prefix_size, "Sensors\t");
 }
 
+/**
+ * Log level for this app. A production build logs INFO and above, build with
+ * ENTS_VERBOSE=1 for TRACE. Each log line is a blocking console write, so
+ * verbose logging also slows the app down.
+ */
+#ifdef ENTS_VERBOSE
+#define APP_LOG_LEVEL ULOG_LEVEL_TRACE
+#else
+#define APP_LOG_LEVEL ULOG_LEVEL_INFO
+#endif
+
 int main() {
   // This is required to delay the sensors app to start after core
   libtocksync_alarm_delay_ms(500);
 
   // set logging level and prefix
-  ulog_output_level_set_all(ULOG_LEVEL_TRACE);
+  ulog_output_level_set_all(APP_LOG_LEVEL);
   ulog_prefix_set_fn(ulog_prefix_handler);
   ulog_info("=== Sensors App Initialized ===");
 

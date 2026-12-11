@@ -24,6 +24,14 @@ EXTERN_LIBS += $(EXT_DIR)/nanopb
 TBF_NO_FOOTER = 1
 ELF2TAB_ARGS += --minimum-footer-size 1024
 
+# Verbose logging: TRACE level and per-measurement dumps. Off by default, a
+# production build logs INFO and above. Run make clean after changing, make
+# does not rebuild when flags change.
+ENTS_VERBOSE ?= 0
+ifeq ($(ENTS_VERBOSE), 1)
+  override CPPFLAGS += -DENTS_VERBOSE
+endif
+
 # Which files to compile.
 C_SRCS := main.c
 

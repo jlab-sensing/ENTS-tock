@@ -182,9 +182,20 @@ static void microsd_log_output(ulog_event* ev, void* arg) {
   busy = false;
 }
 
+/**
+ * Log level for this app. A production build logs INFO and above, build with
+ * ENTS_VERBOSE=1 for TRACE. Each log line is a blocking console write, so
+ * verbose logging also slows the app down.
+ */
+#ifdef ENTS_VERBOSE
+#define APP_LOG_LEVEL ULOG_LEVEL_TRACE
+#else
+#define APP_LOG_LEVEL ULOG_LEVEL_INFO
+#endif
+
 int main(void) {
   // Setup logging level and prefix
-  ulog_output_level_set_all(ULOG_LEVEL_TRACE);
+  ulog_output_level_set_all(APP_LOG_LEVEL);
   ulog_prefix_set_fn(ulog_prefix_handler);
   ulog_info("=== Core App Initialized ===");
 
@@ -558,7 +569,9 @@ static int get_payload(uint8_t* buffer, int size) {
       break;
     }
 
+#ifdef ENTS_VERBOSE
     PrintSensorMeasurement(&meas[count]);
+#endif
     payload_len = new_len;
     count++;
   }
