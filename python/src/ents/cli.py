@@ -1,24 +1,15 @@
 import argparse
 import os
+import sys
 import time
+import warnings
 from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
 
-from .calibrate.linear_regression import (
-    linear_regression,
-    print_coef,
-    print_eval,
-    print_norm,
-)
-from .calibrate.plots import (
-    plot_calib,
-    plot_measurements,
-    plot_residuals,
-    plot_residuals_hist,
-)
-from .calibrate.recorder import Recorder
+from .log.serial import configure_log_parser, handle_log_cli
+from .profile.runner import configure_profile_parser, handle_profile_cli
 from .proto.decode import decode_measurement, decode_response
 from .proto.encode import (
     encode_phytos31_measurement,
@@ -50,9 +41,47 @@ def entry():
     create_calib_parser(subparsers)
     create_sim_parser(subparsers)
     create_sim_generic_parser(subparsers)
+    create_log_parser(subparsers)
+    create_profile_parser(subparsers)
 
     args = parser.parse_args()
-    args.func(args)
+    return args.func(args)
+
+
+def create_log_parser(subparsers):
+    """Creates the serial log subparser
+
+    Args:
+        subparsers: Reference to subparser group
+    Returns:
+        Reference to new subparser
+    """
+
+    log_p = subparsers.add_parser(
+        "log",
+        help="View and log serial output from stm32 and esp32 devices",
+    )
+    configure_log_parser(log_p)
+    log_p.set_defaults(func=handle_log_cli)
+    return log_p
+
+
+def create_profile_parser(subparsers):
+    """Creates the profiler subparser
+
+    Args:
+        subparsers: Reference to subparser group
+    Returns:
+        Reference to new subparser
+    """
+
+    profile_p = subparsers.add_parser(
+        "profile",
+        help="Plot serial execution traces and optional SMU power traces",
+    )
+    configure_profile_parser(profile_p)
+    profile_p.set_defaults(func=handle_profile_cli)
+    return profile_p
 
 
 def create_sim_generic_parser(subparsers):
@@ -266,7 +295,10 @@ def create_calib_parser(subparsers):
     """
 
     # calibration parser
-    calib_p = subparsers.add_parser("calib", help="Calibrate power measurements")
+    calib_p = subparsers.add_parser(
+        "calib",
+        help="[DEPRECATED] Calibrate power measurements (see 'ents profile')",
+    )
     calib_p.add_argument(
         "--samples",
         type=int,
@@ -753,6 +785,30 @@ def handle_decode_esp32command(args):
 
 
 def calibrate(args):
+    from .calibrate.linear_regression import (
+        linear_regression,
+        print_coef,
+        print_eval,
+        print_norm,
+    )
+    from .calibrate.plots import (
+        plot_calib,
+        plot_measurements,
+        plot_residuals,
+        plot_residuals_hist,
+    )
+    from .calibrate.recorder import Recorder
+
+    warnings.warn(
+        "'ents calib' is deprecated; use 'ents profile' and "
+        "'ents.profile.smu' for SMU power tracing instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    print(
+        "Warning: 'ents calib' is deprecated; use 'ents profile' instead.",
+        file=sys.stderr,
+    )
     print(
         "If you don't see any output for 5 seconds, restart the calibration after resetting the ents board"
     )
