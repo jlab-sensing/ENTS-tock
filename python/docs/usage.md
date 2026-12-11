@@ -121,8 +121,35 @@ uplink, so a `SensorType` it cannot resolve rejects the whole batch. See
 ents --help
 ```
 
-The CLI covers encoding test payloads, calibration against a reference
-instrument, and writing a node's user configuration over serial.
+The CLI covers encoding test payloads, viewing serial logs (`ents log`),
+analyzing task execution and SMU power traces (`ents profile`), and writing a
+node's user configuration over serial.
+
+## Viewing STM32 and ESP32 logs
+
+```bash
+ents log --stm32 /dev/ttyUSB0 --esp32 /dev/ttyUSB1
+```
+
+Pass `--log-dir logs/` to also save per-device timestamped `.txt` files, or
+`--list-ports` to inspect connected USB serial adapters.
+
+## Profiling execution and power traces
+
+```bash
+ents profile capture_stm32.txt --prefix PWR TIME
+```
+
+When the firmware calls `profile_init()`, `ents profile` automatically uses
+the resulting `CALIB` spans (small, medium, and large byte lengths) to fit a
+fixed + per-byte serial print overhead model and subtract it from each task
+(override with `--calib-overhead <ms>` or disable with `--no-calib`).
+
+Attach a collected Keithley or generic SMU CSV trace and synchronize clocks:
+
+```bash
+ents profile capture_stm32.txt --smu defbuffer1.csv --sync-mode edge
+```
 
 ## Simulating a node
 

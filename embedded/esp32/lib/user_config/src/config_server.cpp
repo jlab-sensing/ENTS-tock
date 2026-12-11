@@ -2,6 +2,7 @@
 
 #include <ArduinoLog.h>
 #include <LittleFS.h>
+#include <WiFi.h>
 #include <WebServer.h>
 #include <libents/proto/controller.pb.h>
 #include <libents/proto/transcoder.h>

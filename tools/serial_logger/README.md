@@ -1,5 +1,10 @@
 # Serial Logger
 
+> [!WARNING]
+> **Deprecated:** This standalone script is deprecated. Use `ents log` from the
+> `ents` Python package instead (for example,
+> `ents log --stm32 /dev/ttyUSB0 --esp32 /dev/ttyUSB1 --log-dir logs/`).
+
 Logs concurrent serial output at `115200` baud from ENTS-tock boards (`stm32` and `esp32`) to timestamp-prefixed `.txt` files using a YAML device configuration.
 
 ## Features
