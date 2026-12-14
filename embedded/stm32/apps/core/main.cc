@@ -21,6 +21,25 @@
 #include "hardcoded_user_config.h"
 #endif  // HARDCODED_USER_CONFIG
 
+#ifdef ENTS_TRAP_ABORT
+/**
+ * @brief Diagnostic: say where abort() was called from before the app dies.
+ *
+ * newlib's abort() ends in _exit(1), which Tock records as
+ * Exit { completion_code: 1 } and does not restart, with no message when the
+ * caller is not assert(). Printing the return address lets it be mapped back
+ * to source with: arm-none-eabi-addr2line -f -C -e core.elf <address>
+ * (clear the low bit of the printed Thumb address first).
+ *
+ * Uses printf rather than ulog on purpose: ulog output is forwarded over I2C to
+ * the esp32, which may be the very thing that is failing.
+ */
+extern "C" __attribute__((noreturn)) void abort(void) {
+  printf("ABORT called from %p\r\n", __builtin_return_address(0));
+  tock_exit(1);
+}
+#endif  // ENTS_TRAP_ABORT
+
 /** Must match the MicroSDCommand.log field, which is 240 bytes (239 chars plus
  * the NUL). Anything smaller truncates the line here, before the proto sees it,
  * and ulog_event_to_cstr() writes "LEVEL FILE:LINE: MESSAGE" into this buffer,

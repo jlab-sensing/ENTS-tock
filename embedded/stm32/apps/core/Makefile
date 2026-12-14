@@ -42,6 +42,13 @@ ifeq ($(ENTS_VERBOSE), 1)
   override CPPFLAGS += -DENTS_VERBOSE
 endif
 
+# Diagnostic: print the caller of abort() before the app exits (see main.cc).
+# Off by default. Run make clean after changing.
+ENTS_TRAP_ABORT ?= 0
+ifeq ($(ENTS_TRAP_ABORT), 1)
+  override CPPFLAGS += -DENTS_TRAP_ABORT
+endif
+
 # Pad the TBF so the Cortex-M MPU can protect the app's flash. Apps start at
 # 0x08018000, which is only 32 KiB aligned, so the kernel needs the TBF size to
 # be a multiple of 32 KiB. elf2tab only rounds to 16 KiB below 128 KiB, so a
