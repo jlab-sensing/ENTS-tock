@@ -576,9 +576,11 @@ class SMUClient:
         self._now = (
             now_fn if now_fn is not None else lambda: datetime.now().astimezone()
         )
+        self._raw_buf = bytearray()
         self._rx_buf = bytearray()
         self._closed = False
         self._output_enabled = False
+        self._keithley_2450_read = False
 
     @classmethod
     def from_tcp(
@@ -661,6 +663,7 @@ class SMUClient:
     def _readline(self) -> str:
         """Read a single newline-terminated SCPI response line."""
         while True:
+            _strip_telnet_iac(self._raw_buf, self._rx_buf)
             idx = self._rx_buf.find(b"\n")
             if idx != -1:
                 raw = bytes(self._rx_buf[:idx])
@@ -668,13 +671,14 @@ class SMUClient:
                 return raw.decode("ascii", errors="replace").strip()
             chunk = self._recv(4096)
             if not chunk:
+                _strip_telnet_iac(self._raw_buf, self._rx_buf)
                 if self._rx_buf:
                     raw = bytes(self._rx_buf)
                     self._rx_buf.clear()
                     return raw.decode("ascii", errors="replace").strip()
                 msg = "SMU connection closed before response newline"
                 raise ConnectionError(msg)
-            self._rx_buf.extend(chunk)
+            self._raw_buf.extend(chunk)
 
     def query(self, command: str) -> str:
         """Send an SCPI query and return the stripped response line.
@@ -733,9 +737,19 @@ class SMUClient:
         Raises:
             ValueError: If the instrument reply does not contain two floats.
         """
-        reply = self.query(":READ?")
+        cmd = (
+            ':READ? "defbuffer1", SOUR, READ' if self._keithley_2450_read else ":READ?"
+        )
+        reply = self.query(cmd)
         ts = self._now()
         parts = [part.strip() for part in reply.split(",") if part.strip()]
+        if len(parts) == 1 and not self._keithley_2450_read:
+            # Keithley 2450 native SCPI returns only the primary reading for
+            # bare :READ?; fetch SOUR+READ from defbuffer1 and use 2450 syntax
+            # for subsequent samples.
+            self._keithley_2450_read = True
+            fetch_reply = self.query(':FETC? "defbuffer1", SOUR, READ')
+            parts = [part.strip() for part in fetch_reply.split(",") if part.strip()]
         if len(parts) < 2:
             msg = f"Unexpected SMU :READ? response: {reply!r}"
             raise ValueError(msg)
@@ -808,6 +822,42 @@ class SMUClient:
             pass
         finally:
             self._close()
+
+
+def _strip_telnet_iac(raw: bytearray, clean: bytearray) -> None:
+    """Move SCPI bytes from ``raw`` into ``clean``, filtering Telnet IAC commands."""
+    i = 0
+    n = len(raw)
+    while i < n:
+        byte = raw[i]
+        if byte != 0xFF:
+            clean.append(byte)
+            i += 1
+            continue
+        if i + 1 >= n:
+            break
+        cmd = raw[i + 1]
+        if cmd == 0xFF:
+            clean.append(0xFF)
+            i += 2
+        elif cmd in (0xFB, 0xFC, 0xFD, 0xFE):
+            if i + 2 >= n:
+                break
+            i += 3
+        elif cmd == 0xFA:
+            se_end = -1
+            j = i + 2
+            while j + 1 < n:
+                if raw[j] == 0xFF and raw[j + 1] == 0xF0:
+                    se_end = j + 2
+                    break
+                j += 1
+            if se_end < 0:
+                break
+            i = se_end
+        else:
+            i += 2
+    del raw[:i]
 
 
 def _write_all_serial(ser: serial.Serial, data: bytes) -> None:

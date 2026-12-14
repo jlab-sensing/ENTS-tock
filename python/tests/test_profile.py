@@ -365,6 +365,49 @@ class TestSMUAndSync(unittest.TestCase):
         self.assertAlmostEqual(s1[3], 3.3 * 0.020)
         self.assertAlmostEqual(s2[3], 3.3 * 0.040)
 
+    def test_smu_client_telnet_iac_and_2450_read_fallback(self) -> None:
+        """SMUClient strips Telnet IAC bytes and falls back to 2450 SOUR,READ queries."""
+        sent: list[bytes] = []
+        replies = [
+            b"\xff\xfb\x03\xff\xfc\x01\xff\xfd\x01KEITHLEY INSTRUMENTS,MODEL 2450\r\n",
+            b"0.0385\r\n",
+            b"5.000,0.0385\r\n",
+            b"5.000,0.0410\r\n",
+        ]
+
+        def _send(data: bytes) -> None:
+            sent.append(data)
+
+        def _recv(_n: int) -> bytes:
+            return replies.pop(0) if replies else b""
+
+        t0 = datetime(2026, 12, 11, 13, 0, 0, tzinfo=UTC)
+        idx = [0]
+
+        def _now() -> datetime:
+            dt = t0 + timedelta(milliseconds=70 * idx[0])
+            idx[0] += 1
+            return dt
+
+        with SMUClient(_send, _recv, lambda: None, now_fn=_now) as client:
+            self.assertEqual(client.identify(), "KEITHLEY INSTRUMENTS,MODEL 2450")
+            s1 = client.read_sample()
+            s2 = client.read_sample()
+
+        self.assertAlmostEqual(s1[1], 5.0)
+        self.assertAlmostEqual(s1[2], 0.0385)
+        self.assertAlmostEqual(s2[1], 5.0)
+        self.assertAlmostEqual(s2[2], 0.0410)
+        self.assertEqual(
+            sent,
+            [
+                b"*IDN?\n",
+                b":READ?\n",
+                b':FETC? "defbuffer1", SOUR, READ\n',
+                b':READ? "defbuffer1", SOUR, READ\n',
+            ],
+        )
+
     def test_sync_modes_anchor_edge_correlate_absolute(self) -> None:
         """Test anchor, edge, correlate, absolute, and manual offset sync."""
         trace = parse_profile_lines(SAMPLE_PROFILE_LINES)
