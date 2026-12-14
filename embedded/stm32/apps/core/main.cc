@@ -21,24 +21,75 @@
 #include "hardcoded_user_config.h"
 #endif  // HARDCODED_USER_CONFIG
 
-#ifdef ENTS_TRAP_ABORT
+#ifdef ENTS_TRAP_EXIT
 /**
- * @brief Diagnostic: say where abort() was called from before the app dies.
+ * @brief Diagnostic: report who ends the app, and a rough call chain.
  *
- * newlib's abort() ends in _exit(1), which Tock records as
- * Exit { completion_code: 1 } and does not restart, with no message when the
- * caller is not assert(). Printing the return address lets it be mapped back
- * to source with: arm-none-eabi-addr2line -f -C -e core.elf <address>
- * (clear the low bit of the printed Thumb address first).
+ * The app has been seen to end with Exit { completion_code: 1 } and no
+ * message. Every way out (abort(), exit(), _exit(), assert()) goes through
+ * one of the three functions wrapped here with the linker (--wrap, see
+ * Makefile), so unlike overriding abort() this does not depend on link order.
  *
- * Uses printf rather than ulog on purpose: ulog output is forwarded over I2C to
- * the esp32, which may be the very thing that is failing.
+ * Output goes straight to the console with printf, not through ulog, because
+ * ulog is forwarded to the esp32 over I2C and that may be what is failing.
+ *
+ * Map an address back to source on the build that was flashed:
+ *   arm-none-eabi-addr2line -f -C -e <core .elf> 0x<address with bit 0 clear>
+ * The "bt" lines are Thumb-looking words found on the stack between here and
+ * the stack top: a guess at the call chain, not a real unwind, and may include
+ * stale entries. Entries are listed innermost first.
  */
-extern "C" __attribute__((noreturn)) void abort(void) {
-  printf("ABORT called from %p\r\n", __builtin_return_address(0));
-  tock_exit(1);
+#ifndef ENTS_APP_FLASH_START
+#define ENTS_APP_FLASH_START 0x08020000UL
+#define ENTS_APP_FLASH_END 0x08040000UL
+#endif
+
+extern "C" {
+void __real_abort(void) __attribute__((noreturn));
+void __real_exit(int status) __attribute__((noreturn));
+void __real__exit(int status) __attribute__((noreturn));
 }
-#endif  // ENTS_TRAP_ABORT
+
+static void trap_report(const char* what, int status, void* caller) {
+  printf("EXIT-TRAP %s status=%d caller=%p\r\n", what, status, caller);
+
+  // The address of a local is a portable stand-in for the stack pointer (no
+  // inline assembly: libtock-c builds every architecture, RISC-V included).
+  // Older frames sit at higher addresses, so scanning upward from here walks
+  // back through the callers.
+  volatile uint32_t marker = 0;
+  const volatile uint32_t* sp = &marker;
+  int found = 0;
+  for (int i = 0; i < 256 && found < 12; i++) {
+    uint32_t w = sp[i];
+    if ((w & 1) && w >= ENTS_APP_FLASH_START && w < ENTS_APP_FLASH_END) {
+      printf("EXIT-TRAP bt %08lx\r\n", (unsigned long)w);
+      found++;
+    }
+  }
+}
+
+extern "C" {
+__attribute__((noreturn)) void __wrap_abort(void);
+__attribute__((noreturn)) void __wrap_exit(int status);
+__attribute__((noreturn)) void __wrap__exit(int status);
+}
+
+extern "C" __attribute__((noreturn)) void __wrap_abort(void) {
+  trap_report("abort", 1, __builtin_return_address(0));
+  __real__exit(1);
+}
+
+extern "C" __attribute__((noreturn)) void __wrap_exit(int status) {
+  trap_report("exit", status, __builtin_return_address(0));
+  __real_exit(status);
+}
+
+extern "C" __attribute__((noreturn)) void __wrap__exit(int status) {
+  trap_report("_exit", status, __builtin_return_address(0));
+  __real__exit(status);
+}
+#endif  // ENTS_TRAP_EXIT
 
 /** Must match the MicroSDCommand.log field, which is 240 bytes (239 chars plus
  * the NUL). Anything smaller truncates the line here, before the proto sees it,

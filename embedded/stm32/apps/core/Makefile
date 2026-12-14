@@ -42,11 +42,12 @@ ifeq ($(ENTS_VERBOSE), 1)
   override CPPFLAGS += -DENTS_VERBOSE
 endif
 
-# Diagnostic: print the caller of abort() before the app exits (see main.cc).
-# Off by default. Run make clean after changing.
-ENTS_TRAP_ABORT ?= 0
-ifeq ($(ENTS_TRAP_ABORT), 1)
-  override CPPFLAGS += -DENTS_TRAP_ABORT
+# Diagnostic: report the caller of abort()/exit()/_exit() on the console before
+# the app ends (see main.cc). Off by default. Run make clean after changing.
+ENTS_TRAP_EXIT ?= 0
+ifeq ($(ENTS_TRAP_EXIT), 1)
+  override CPPFLAGS += -DENTS_TRAP_EXIT
+  override WLFLAGS += -Wl,--wrap=abort -Wl,--wrap=exit -Wl,--wrap=_exit
 endif
 
 # Pad the TBF so the Cortex-M MPU can protect the app's flash. Apps start at
