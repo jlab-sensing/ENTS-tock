@@ -441,6 +441,23 @@ def _load_generic_csv(
         raise ValueError(msg)
 
     rel_arr, detected_base = _parse_time_column(raw_times)
+    if detected_base is None:
+        ts_idx = next(
+            (
+                lower_header[c]
+                for c in ("timestamp", "ts", "datetime")
+                if c in lower_header and lower_header[c] != time_idx
+            ),
+            None,
+        )
+        if ts_idx is not None:
+            for row in rows[1:]:
+                if len(row) > ts_idx and row[ts_idx].strip():
+                    try:
+                        _, detected_base = _parse_time_column([row[ts_idx]])
+                    except ValueError:
+                        detected_base = None
+                    break
     order = np.argsort(rel_arr, kind="stable")
     chosen_base = base_time_override or detected_base
 

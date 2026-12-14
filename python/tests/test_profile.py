@@ -464,6 +464,30 @@ class TestSMUAndSync(unittest.TestCase):
         self.assertEqual(abs_synced.mode, "absolute")
         self.assertAlmostEqual(abs_synced.offset_s, -0.05, places=6)
 
+    def test_save_smu_csv_preserves_base_time_on_reload(self) -> None:
+        """Reloading CSV saved by save_smu_csv keeps its ISO base_time for sync."""
+        import tempfile
+
+        t0 = datetime(2026, 12, 11, 13, 17, 49, 352986, tzinfo=UTC)
+        orig = SMUTrace(
+            relative_s=np.asarray([0.0, 0.1, 0.2], dtype=np.float64),
+            power_w=np.asarray([0.2, 0.3, 0.25], dtype=np.float64),
+            voltage_v=np.asarray([5.0, 5.0, 5.0], dtype=np.float64),
+            current_a=np.asarray([0.04, 0.06, 0.05], dtype=np.float64),
+            base_time=t0,
+            base_time_local=t0,
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            csv_path = Path(tmpdir) / "saved.csv"
+            from ents.profile import save_smu_csv
+
+            save_smu_csv(orig, csv_path)
+            reloaded = load_smu_trace(csv_path)
+
+        self.assertEqual(reloaded.base_time, t0)
+        np.testing.assert_allclose(reloaded.relative_s, orig.relative_s)
+        np.testing.assert_allclose(reloaded.power_w, orig.power_w)
+
 
 class TestStatsPlotsAndCLI(unittest.TestCase):
     """Tests stats computation, report formatting, plotting, and CLI."""
