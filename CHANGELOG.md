@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - Doxygen and Sphinx documentation builds, published to GitHub Pages [#80](i80)
 - Added `SECURITY.md` and documented test policy for OpenSSF badge criteria
 - `serial_logger` tool for debugging [#115](pr115)
+- Add code profiling tools [#118](pr118)
 
 [i25]: https://github.com/jlab-sensing/ENTS-tock/pull/25
 [i28]: https://github.com/jlab-sensing/ENTS-tock/pull/28
@@ -31,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 [i83]: https://github.com/jlab-sensing/ENTS-tock/pull/83
 [i80]: https://github.com/jlab-sensing/ENTS-tock/pull/80
 [pr115]: https://github.com/jlab-sensing/ENTS-tock/pull/115
+[pr118]: https://github.com/jlab-sensing/ENTS-tock/pull/118
 
 ## [3.0.0] - 2026-06-19
 
