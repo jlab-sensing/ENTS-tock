@@ -224,6 +224,7 @@ void ulog_prefix_handler(ulog_event* ev, char* prefix, size_t prefix_size) {
   snprintf(prefix, prefix_size, "Core\t");
 }
 
+#ifndef ENTS_NO_MICROSD_LOG
 /**
  * @brief microlog output handler that forwards a log line to the esp32.
  *
@@ -251,6 +252,7 @@ static void microsd_log_output(ulog_event* ev, void* arg) {
 
   busy = false;
 }
+#endif  // ENTS_NO_MICROSD_LOG
 
 /**
  * Log level for this app. A production build logs INFO and above, build with
@@ -280,7 +282,10 @@ int main(void) {
   // Initialize controller interface
   ControllerInit();
 
-  // Setup sd card output
+  // Setup sd card output. Build with ENTS_NO_MICROSD_LOG=1 on boards with no
+  // card: every log line is otherwise forwarded to the esp32 over I2C, which is
+  // only ever told "Card NOT detected".
+#ifndef ENTS_NO_MICROSD_LOG
   ulog_output_id sd_output =
       ulog_output_add(microsd_log_output, NULL, ULOG_LEVEL_INFO);
   if (sd_output == ULOG_OUTPUT_INVALID) {
@@ -289,6 +294,9 @@ int main(void) {
     ulog_error("Could not register microSD log output");
     return 1;
   }
+#else
+  ulog_warn("ENTS_NO_MICROSD_LOG is enabled, not logging to the microSD card");
+#endif  // ENTS_NO_MICROSD_LOG
 
 #ifdef HARDCODED_USER_CONFIG
   // Overwrite the config in FRAM so the webserver and sensors app see it too

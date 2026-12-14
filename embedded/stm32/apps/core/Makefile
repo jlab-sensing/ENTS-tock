@@ -42,6 +42,14 @@ ifeq ($(ENTS_VERBOSE), 1)
   override CPPFLAGS += -DENTS_VERBOSE
 endif
 
+# Do not forward log lines to the esp32 microSD module. For boards with no card:
+# the forwarding costs an I2C exchange per log line and always fails. Off by
+# default (logging stays on). Run make clean after changing.
+ENTS_NO_MICROSD_LOG ?= 0
+ifeq ($(ENTS_NO_MICROSD_LOG), 1)
+  override CPPFLAGS += -DENTS_NO_MICROSD_LOG
+endif
+
 # Diagnostic: report the caller of abort()/exit()/_exit() on the console before
 # the app ends (see main.cc). Off by default. Run make clean after changing.
 ENTS_TRAP_EXIT ?= 0
