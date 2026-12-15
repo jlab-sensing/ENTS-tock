@@ -28,7 +28,7 @@ ifeq ($(LORAWAN_DEV), 1)
 endif
 
 #Option to enable ALIA Algorithm
-ALIA_ENABLED ?= 1
+ALIA_ENABLED ?= 0
 ifeq ($(ALIA_ENABLED), 1)
 	override CPPFLAGS += -DALIA_ENABLED
 endif
