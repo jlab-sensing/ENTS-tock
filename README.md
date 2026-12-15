@@ -29,3 +29,38 @@ The following means there is likely something wrong with the include paths to th
     9 | #error Regenerate this file with the current version of nanopb generator.
       |  ^~~~~
 ```
+
+
+### Error when flashing
+
+If you are seeing the following errors when flashing, tockloader should be downgraded to this specific version.
+
+```
+https://github.com/tyler-potyondy/tockloader/tree/ents-patch
+```
+
+Pip styling install link
+
+```
+git+https://github.com/tyler-potyondy/tockloader.git@ents-patch
+```
+
+Errors when flashing
+
+```
+...
+Debug: 307 188 hla_target.c:417 adapter_halt(): adapter_halt
+Debug: 308 188 hla_target.c:420 adapter_halt(): target was already halted
+Debug: 309 188 command.c:155 script_debug(): command - dump_image /tmp/tmpiz5s396v.bin 0x8040000 200
+Debug: 310 188 target.c:2475 target_read_buffer(): reading buffer of 200 byte at 0x08040000
+Debug: 311 188 hla_target.c:601 adapter_read_memory(): adapter_read_memory 0x08040000 4 50
+Debug: 312 188 stlink_usb.c:1100 stlink_usb_error_check(): STLINK_SWD_AP_FAULT
+Debug: 313 188 command.c:544 run_command(): Command 'dump_image' failed with error code -4
+User : 314 188 command.c:608 command_run_line(): 
+Debug: 315 188 target.c:2199 target_free_all_working_areas_restore(): freeing all working areas
+Debug: 316 189 hla_interface.c:119 hl_interface_quit(): hl_interface_quit
+Debug: 317 189 stlink_usb.c:1659 stlink_usb_exit_mode(): MODE: 0x02
+
+[ERROR  ] openocd error
+make: *** [../../../libtock-c/Program.mk:27: install] Error 1
+```

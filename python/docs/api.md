@@ -51,9 +51,39 @@ Standing in for hardware.
    :members:
 ```
 
+## ents.log
+
+Concurrent serial logging for STM32 and ESP32 devices.
+
+```{eval-rst}
+.. automodule:: ents.log.serial
+   :members:
+```
+
+## ents.profile
+
+Serial execution profiling, SMU power trace loading, and time synchronization.
+
+```{eval-rst}
+.. automodule:: ents.profile.parser
+   :members:
+
+.. automodule:: ents.profile.smu
+   :members:
+
+.. automodule:: ents.profile.sync
+   :members:
+
+.. automodule:: ents.profile.stats
+   :members:
+
+.. automodule:: ents.profile.plots
+   :members:
+```
+
 ## ents.calibrate
 
-Calibration against a reference instrument.
+Calibration against a reference instrument (deprecated).
 
 ```{eval-rst}
 .. automodule:: ents.calibrate.linear_regression

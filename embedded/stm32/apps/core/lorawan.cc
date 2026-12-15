@@ -160,23 +160,26 @@ int lorawan_join(void) {
   //
   // Initiate join request
   //
-  state = node->activateOTAA();
-  while (state != RADIOLIB_ERR_NONE && state != RADIOLIB_LORAWAN_NEW_SESSION) {
-    ulog_error(
-        "LoRaWAN OTAA activation failed, code %d. Delaying %d seconds, then "
-        "retrying.",
-        state, retry_ms / 1000);
-    hal->delay(retry_ms);
-  }
+  do {
+    state = node->activateOTAA();
+
+    uint8_t* current_nonces = node->getBufferNonces();
+    status = fram_write(LORAWAN_NONCES_ADDR, current_nonces,
+                        RADIOLIB_LORAWAN_NONCES_BUF_SIZE);
+    if (status < 0) {
+      ulog_error("Could not write nonces data from persistant storage.");
+    }
+
+    if (state != RADIOLIB_ERR_NONE && state != RADIOLIB_LORAWAN_NEW_SESSION) {
+      ulog_error(
+          "LoRaWAN OTAA activation failed, code %d. Delaying %d seconds, then "
+          "retrying.",
+          state, retry_ms / 1000);
+      hal->delay(retry_ms);
+    }
+  } while (state != RADIOLIB_ERR_NONE && state != RADIOLIB_LORAWAN_NEW_SESSION);
 
   ulog_debug("LoRaWAN OTAA activation success!");
-
-  uint8_t* current_nonces = node->getBufferNonces();
-  status = fram_write(LORAWAN_NONCES_ADDR, current_nonces,
-                      RADIOLIB_LORAWAN_NONCES_BUF_SIZE);
-  if (status < 0) {
-    ulog_error("Could not write nonces data from persistant storage.");
-  }
 
   // set configuration for future uploads
 

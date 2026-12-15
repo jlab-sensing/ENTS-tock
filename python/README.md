@@ -124,6 +124,26 @@ total: 3, failed: 3, avg (ms): 10.795566666666668, last (ms): 5.0488
 total: 4, failed: 4, avg (ms): 8.97235, last (ms): 3.5027000000000004
 ```
 
+## Serial Logging
+
+View live STM32 and ESP32 serial output concurrently from the CLI without a YAML file:
+
+```bash
+ents log --list-ports
+ents log --stm32 /dev/ttyUSB0 --esp32 /dev/ttyUSB1
+ents log --stm32 /dev/ttyUSB0 --esp32 /dev/ttyUSB1 --log-dir logs/
+```
+
+## Power & Execution Profiling
+
+Parse `PROFILE` serial logs, display task/prefix statistics, and optionally synchronize collected SMU power traces:
+
+```bash
+ents profile logs/*_stm32.txt --prefix PWR TIME
+ents profile logs/*_stm32.txt --smu defbuffer1.csv --sync-mode auto
+ents profile --stm32 /dev/ttyUSB0 --duration 5 --prefix PWR TIME
+```
+
 ## Testing
 
 To run the package tests, create a virtual environment, install as an editable package (if you haven't done so already), and run `unittest`.

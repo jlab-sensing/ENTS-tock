@@ -10,6 +10,7 @@
 #include <LittleFS.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <libents/util/profile.h>
 
 #include "config_server.hpp"
 #include "module_handler.hpp"
@@ -74,6 +75,11 @@ void setup() {
   // Start serial interface
   Serial.begin(115200);
 
+  profile_set_output([](const char* msg) { Serial.print(msg); });
+  PROFILE_INIT("ESP32");
+
+  PROFILE_START("INIT");
+
   // Create logging interfface
   Log.begin(LOG_LEVEL_TRACE, &Serial);
 
@@ -129,6 +135,8 @@ void setup() {
   } else {
     Log.noticeln("Failed!");
   }
+
+  PROFILE_END("INIT");
 }
 
 /** Loop code */

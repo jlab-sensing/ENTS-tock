@@ -11,11 +11,17 @@ from both the SMU and the Soil Power Sensor (SPS).
 
 import socket
 import time
+import warnings
 
 import serial
 from tqdm import tqdm
 
 from ..proto.sensor import decode_repeated_sensor_measurements
+
+_DEPRECATION_MSG = (
+    "ents.calibrate.recorder is deprecated; use ents.profile.smu and "
+    "'ents profile' instead."
+)
 
 
 class SerialController:
@@ -95,6 +101,7 @@ class SoilPowerSensorController(SerialController):
             Serial port of device
         """
         super().__init__(port)
+        warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
         self.check()
 
     def get_power(self) -> tuple[float, float]:
@@ -230,6 +237,7 @@ class SMUSerialController(SerialController):
         """
 
         super().__init__(port)
+        warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
         # Reset settings
         self.ser.write(b"*RST\n")
         # Voltage source
@@ -463,6 +471,7 @@ class SMULANController(LANController):
         """
 
         super().__init__(host, port)
+        warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
 
     def setup_voltage(self):
         """Configures smu for sourcing voltage"""
@@ -586,6 +595,7 @@ class Recorder:
             delay: Delay between smu step and power measurement in seconds
         """
 
+        warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
         self.sps = SoilPowerSensorController(serialport)
         self.smu = SMULANController(host, port)
         self.delay = delay

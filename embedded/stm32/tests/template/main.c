@@ -23,19 +23,19 @@
 /**
  * @brief Run at the start of every test.
  */
-void setUp(void) {}
+void setUp() {}
 
 /**
  * @brief Run at the end of every test.
  */
-void tearDown(void) {}
+void tearDown() {}
 
-void test_template(void) {
+void test_template() {
   int two = 1 + 1;
   TEST_ASSERT_EQUAL_INT(2, two);
 }
 
-int main(void) {
+int main() {
   UNITY_BEGIN();
 
   RUN_TEST(test_template);

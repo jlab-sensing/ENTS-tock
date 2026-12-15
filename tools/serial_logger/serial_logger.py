@@ -6,6 +6,7 @@ import logging
 import signal
 import sys
 import threading
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -23,6 +24,10 @@ RECONNECT_DELAY = 2.0
 DEFAULT_LOG_DIR = Path("logs")
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 MAX_LINE_BYTES = 65536
+DEPRECATION_WARNING = (
+    "tools/serial_logger/serial_logger.py is deprecated; use 'ents log' "
+    "instead."
+)
 
 VALID_TOP_LEVEL_KEYS = frozenset({"log_dir", "timestamp_lines", "devices"})
 VALID_DEVICE_ROLES = frozenset({"stm32", "esp32"})
@@ -596,8 +601,8 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         description=(
-            "Log serial output at 115200 baud from configured devices to "
-            "timestamp-prefixed text files."
+            "[DEPRECATED: use 'ents log'] Log serial output at 115200 baud "
+            "from configured devices to timestamp-prefixed text files."
         ),
     )
     parser.add_argument(
@@ -677,6 +682,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
+
+    warnings.warn(DEPRECATION_WARNING, DeprecationWarning, stacklevel=2)
+    logger.warning("DEPRECATED: %s", DEPRECATION_WARNING)
 
     if args.list_ports:
         return list_available_ports()
