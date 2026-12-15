@@ -13,8 +13,7 @@ static char s_app_prefix[kProfilePrefixSize] = "APP";
 #if PROFILE_ENABLE
 static const char kCalibPrefix[] = "CALIB";
 static const char kCalibSmall[] = "SMALL_032";
-static const char kCalibMedium[] =
-    "MEDIUM_064_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
+static const char kCalibMedium[] = "MEDIUM_064_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
 static const char kCalibLarge[] =
     "LARGE_128_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
     "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";

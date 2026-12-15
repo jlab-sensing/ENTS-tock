@@ -177,8 +177,7 @@ int lorawan_join(void) {
           state, retry_ms / 1000);
       hal->delay(retry_ms);
     }
-  } while (state != RADIOLIB_ERR_NONE &&
-           state != RADIOLIB_LORAWAN_NEW_SESSION);
+  } while (state != RADIOLIB_ERR_NONE && state != RADIOLIB_LORAWAN_NEW_SESSION);
 
   ulog_debug("LoRaWAN OTAA activation success!");
 

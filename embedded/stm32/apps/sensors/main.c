@@ -2,8 +2,8 @@
 #include <libents/sensors/ads1219.h>
 #include <libents/sensors/bme280/bme280_sensor.h>
 #include <libents/user_config.h>
-#include <libents/util/time.h>
 #include <libents/util/profile.h>
+#include <libents/util/time.h>
 #include <libtock-sync/services/alarm.h>
 #include <libtock/kernel/ipc.h>
 #include <stdbool.h>
@@ -144,7 +144,7 @@ void ulog_prefix_handler(ulog_event* ev, char* prefix, size_t prefix_size) {
 int main() {
   // This is required to delay the sensors app to start after core
   libtocksync_alarm_delay_ms(500);
-  
+
   PROFILE_INIT("STM32_SENSORS");
   PROFILE_START("INIT");
 

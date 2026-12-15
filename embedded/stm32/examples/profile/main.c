@@ -1,11 +1,10 @@
+#include <libents/util/profile.h>
 #include <libtock-sync/services/alarm.h>
+#include <libtock/interface/led.h>
 #include <stdio.h>
 #include <ulog.h>
-#include <libents/util/profile.h>
-#include <libtock/interface/led.h>
 
-
-void func_one(void) {
+static void func_one(void) {
   PROFILE_START("one");
 
   libtock_led_on(0);
@@ -13,8 +12,7 @@ void func_one(void) {
   PROFILE_END("one");
 }
 
-
-void func_two(void) {
+static void func_two(void) {
   PROFILE_START("two");
   PROFILE_START("twothree");
 
@@ -23,7 +21,7 @@ void func_two(void) {
   PROFILE_END("two");
 }
 
-void func_three(void) {
+static void func_three(void) {
   PROFILE_START("three");
 
   ulog_info("Three happend");
@@ -31,8 +29,6 @@ void func_three(void) {
   PROFILE_END("three");
   PROFILE_END("twothree");
 }
-
-
 
 int main(void) {
   profile_init("PWR");

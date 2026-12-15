@@ -10,7 +10,6 @@
 #include <LittleFS.h>
 #include <WiFi.h>
 #include <Wire.h>
-
 #include <libents/util/profile.h>
 
 #include "config_server.hpp"
@@ -20,7 +19,6 @@
 #include "modules/power.hpp"
 #include "modules/wifi.hpp"
 #include "modules/wifi_userconfig.hpp"
-
 
 /** Target device address */
 static const uint8_t dev_addr = 0x20;
@@ -78,7 +76,7 @@ void setup() {
   Serial.begin(115200);
 
   profile_set_output([](const char* msg) { Serial.print(msg); });
-  PROFILE_START("ESP32");
+  PROFILE_INIT("ESP32");
 
   PROFILE_START("INIT");
 

@@ -1,7 +1,6 @@
 #include "modules/wifi.hpp"
 
 #include <ArduinoLog.h>
-
 #include <libents/util/profile.h>
 
 #include "http.hpp"
@@ -150,7 +149,7 @@ void ModuleWiFi::Post(const Esp32Command& cmd) {
   // encode wifi command in buffer
   this->request_buffer_len =
       EncodeWiFiCommand(&wifi_cmd, request_buffer, sizeof(request_buffer));
- 
+
   PROFILE_END("UPLOAD");
 }
 

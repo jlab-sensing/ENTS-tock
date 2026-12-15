@@ -38,11 +38,10 @@ extern "C" {
  * @{
  */
 
-
 #if PROFILE_ENABLE
 #define PROFILE_INIT(name) profile_init(name)
 #else
-#define PROFILE_INIT(name) ((void) 0)
+#define PROFILE_INIT(name) ((void)0)
 #endif
 
 /**
@@ -51,9 +50,9 @@ extern "C" {
  * @param name Name of task.
  */
 #if PROFILE_ENABLE
-#define PROFILE_START(name) profile_start_fn(name, __FILE__, __LINE__);
+#define PROFILE_START(name) profile_start_fn(name, __FILE__, __LINE__)
 #else
-#define PROFILE_START(name) ((void) 0)
+#define PROFILE_START(name) ((void)0)
 #endif
 
 /**
@@ -61,15 +60,16 @@ extern "C" {
  * @copydetails PROFILE_START
  */
 #if PROFILE_ENABLE
-#define PROFILE_END(name) profile_end_fn(name, __FILE__, __LINE__);
+#define PROFILE_END(name) profile_end_fn(name, __FILE__, __LINE__)
 #else
-#define PROFILE_END(name) ((void) 0)
+#define PROFILE_END(name) ((void)0)
 #endif
 
 /**
  * @brief Callback signature for emitting formatted profile messages.
  *
- * @param msg Null-terminated formatted profile line (including trailing newline).
+ * @param msg Null-terminated formatted profile line (including trailing
+ * newline).
  */
 typedef void (*profile_output_fn_t)(const char* msg);
 
@@ -87,7 +87,8 @@ typedef void (*profile_output_fn_t)(const char* msg);
 void profile_set_output(profile_output_fn_t output_fn);
 
 /**
- * @brief Configures the global application prefix and calibrates print overhead.
+ * @brief Configures the global application prefix and calibrates print
+ * overhead.
  *
  * Sets the prefix used for all subsequent `PROFILE_START` and `PROFILE_END`
  * events and, when `PROFILE_ENABLE` is non-zero, sends small (32 B), medium

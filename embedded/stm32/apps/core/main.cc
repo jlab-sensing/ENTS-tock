@@ -249,7 +249,7 @@ int main(void) {
     //
 
     if (has_data && cmd == 2) {
-      PROFILE_START("SAVE")
+      PROFILE_START("SAVE");
       // print out bytes
       //  Get number of bytes in buffer
       ulog_info("Received %d bytes:", meas_buffer_length);
@@ -269,7 +269,7 @@ int main(void) {
       has_data = false;
       ipc_notify_client(last_pid);
 
-      PROFILE_END("SAVE")
+      PROFILE_END("SAVE");
 
       // Skip uploads until the upload interval alarm expires.
       if (!upload_due) {
@@ -322,7 +322,7 @@ int main(void) {
 
       ulog_debug("Sending heartbeat");
 
-      PROFILE_START("HEARTBEAT")
+      PROFILE_START("HEARTBEAT");
 
       ret = lorawan_heartbeat();
       if (ret < 0) {
@@ -333,7 +333,7 @@ int main(void) {
         ulog_debug("Heartbeat sent");
       }
 
-      PROFILE_END("HEARTBEAT")
+      PROFILE_END("HEARTBEAT");
     }
 
     //
