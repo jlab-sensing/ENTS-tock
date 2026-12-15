@@ -3,7 +3,14 @@
 Stephen Taylor 5/20/2024
 """
 
+import sys
+import warnings
+
 import serial
+
+_DEPRECATION_MSG = (
+    "ents.calibrate.ping_sps is deprecated; use 'ents log' or 'ents profile' instead."
+)
 
 
 class SerialPing:
@@ -23,6 +30,8 @@ class SerialPing:
         xonxoff  : bool, optional
             Flow control (default is on)
         """
+        warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
+        print(f"Warning: {_DEPRECATION_MSG}", file=sys.stderr)
         self.ser = serial.Serial(port, baudrate=baudrate, xonxoff=xonxoff, timeout=1)
         # Print serial port settings
         print("Serial Port Settings:")

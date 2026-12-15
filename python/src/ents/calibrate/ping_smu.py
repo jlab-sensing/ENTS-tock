@@ -4,9 +4,18 @@ Stephen Taylor, 5/20/2024
 """
 
 import socket
+import sys
+import warnings
+
+_DEPRECATION_MSG = (
+    "ents.calibrate.ping_smu is deprecated; use ents.profile.smu and "
+    "'ents profile --smu-host' instead."
+)
 
 
 def ping_smu(host, port):
+    warnings.warn(_DEPRECATION_MSG, DeprecationWarning, stacklevel=2)
+    print(f"Warning: {_DEPRECATION_MSG}", file=sys.stderr)
     # Create a TCP/IP socket
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 

@@ -5,6 +5,7 @@
 #include <libents/proto/sensor.h>
 #include <libents/storage/fifo.h>
 #include <libents/user_config.h>
+#include <libents/util/profile.h>
 #include <libtock-sync/services/alarm.h>
 #include <libtock/kernel/ipc.h>
 #include <libtock/tock.h>
@@ -51,6 +52,9 @@ static int last_pid = 0;
 
 static bool has_data = false;
 
+static bool upload_due = false;
+static libtock_alarm_t upload_alarm = {};
+
 static bool network_ready = false;
 
 /** Time between repeated timesync requests. */
@@ -61,6 +65,14 @@ static int upload_interval = 60000;
 
 /** Time before user config webserver is turned off */
 static const int userconfig_timeout_ms = 300 * 1000;
+
+/** Maximum measurements batched into a single LoRaWAN payload. */
+static const uint16_t kMaxBatchMeasurements = 8;
+
+/**
+ * @brief Callback fired when the periodic upload interval elapses.
+ */
+static void upload_alarm_cb(uint32_t, uint32_t, void*) { upload_due = true; }
 
 /**
  * @brief Callback when receiving data for upload from individual apps.
@@ -129,20 +141,23 @@ static void microsd_log_output(ulog_event* ev, void* arg) {
 }
 
 int main(void) {
+  PROFILE_INIT("STM32_CORE");
+
+  PROFILE_START("INIT");
+
   // Setup logging level and prefix
   ulog_output_level_set_all(ULOG_LEVEL_TRACE);
   ulog_prefix_set_fn(ulog_prefix_handler);
   ulog_info("=== Core App Initialized ===");
 
   // Load bytes into userconfig buffer
-  //
-  // Yes I am casting uint8_t to a uint16_t and it could overwrite the data
-  // buffer. I know at the time of writing this that the user config stays
-  // under 256 bytes as defined by protobuf.
-  UserConfigStatus uc_status =
-      UserConfigBytes(uc_buffer, (uint16_t*)&uc_buffer_length);
-  if (uc_status != USERCONFIG_OK) {
+  uint16_t uc_len = 0;
+  UserConfigStatus uc_status = UserConfigBytes(uc_buffer, &uc_len);
+  if (uc_status != USERCONFIG_OK || uc_len > sizeof(uc_buffer)) {
     ulog_error("Could not load user config.");
+    uc_buffer_length = 0;
+  } else {
+    uc_buffer_length = (uint8_t)uc_len;
   }
 
   // Option to print bytes to the buffer
@@ -207,17 +222,26 @@ int main(void) {
 
   network_ready = true;
 
+  PROFILE_END("INIT");
+
+  ret = libtock_alarm_in_ms(upload_interval, upload_alarm_cb, NULL,
+                            &upload_alarm);
+  if (ret != RETURNCODE_SUCCESS) {
+    ulog_error("Could not schedule upload alarm (error: %d)", ret);
+  }
+
   while (1) {
     ulog_trace("main loop");
 
-    ret = libtocksync_alarm_yield_for_with_timeout(&has_data, upload_interval);
-    if (ret == 0) {
+    while (!has_data && !upload_due) {
+      yield();
+    }
+
+    if (has_data) {
       ulog_info("Loop triggered with condition");
-    } else if (ret == -1) {
+    }
+    if (upload_due) {
       ulog_info("Loop triggered with timeout");
-    } else {
-      ulog_warn("Unknown behavior with yield_for_with_timeout (error: %d)",
-                ret);
     }
 
     //
@@ -225,6 +249,7 @@ int main(void) {
     //
 
     if (has_data && cmd == 2) {
+      PROFILE_START("SAVE");
       // print out bytes
       //  Get number of bytes in buffer
       ulog_info("Received %d bytes:", meas_buffer_length);
@@ -244,9 +269,15 @@ int main(void) {
       has_data = false;
       ipc_notify_client(last_pid);
 
-      // skip uploads if received ipc call
-      continue;
+      PROFILE_END("SAVE");
+
+      // Skip uploads until the upload interval alarm expires.
+      if (!upload_due) {
+        continue;
+      }
     }
+
+    upload_due = false;
 
     //
     // Upload data
@@ -262,20 +293,27 @@ int main(void) {
         // format payload
         uint8_t buffer[60] = {};
         int len = get_payload(buffer, sizeof(buffer));
-        if (len != 0) {
-          ulog_debug("Uploading %d bytes", len);
-
-          stats.total++;
-          ret = lorawan_upload(buffer, len);
-          if (ret < 0) {
-            stats.failed++;
-            ulog_error("Could not upload with LoRaWAN (error: %d)", ret);
-          } else {
-            ulog_debug("Uploaded %d bytes with LoRaWAN.");
-
-            stats.bytes += len;
-          }
+        if (len <= 0) {
+          ulog_warn("Skipping upload with empty/invalid payload");
+          break;
         }
+
+        PROFILE_START("UPLOAD");
+
+        ulog_debug("Uploading %d bytes", len);
+
+        stats.total++;
+        ret = lorawan_upload(buffer, len);
+        if (ret < 0) {
+          stats.failed++;
+          ulog_error("Could not upload with LoRaWAN (error: %d)", ret);
+        } else {
+          ulog_debug("Uploaded %d bytes with LoRaWAN.", len);
+
+          stats.bytes += len;
+        }
+
+        PROFILE_END("UPLOAD");
 
         meas_in_buffer = fifo_buffer_len();
       }
@@ -284,14 +322,18 @@ int main(void) {
 
       ulog_debug("Sending heartbeat");
 
+      PROFILE_START("HEARTBEAT");
+
       ret = lorawan_heartbeat();
       if (ret < 0) {
         stats.failed++;
-        ulog_error("Error sending heartbeat (error: %d)");
+        ulog_error("Error sending heartbeat (error: %d)", ret);
       } else {
         stats.heartbeats++;
         ulog_debug("Heartbeat sent");
       }
+
+      PROFILE_END("HEARTBEAT");
     }
 
     //
@@ -302,6 +344,12 @@ int main(void) {
           "total uploads: %d  failed uploads: %d  measurements: %d  bytes: "
           "%d  heartbeats: %d",
           stats.total, stats.failed, stats.meas, stats.bytes, stats.heartbeats);
+    }
+
+    ret = libtock_alarm_in_ms(upload_interval, upload_alarm_cb, NULL,
+                              &upload_alarm);
+    if (ret != RETURNCODE_SUCCESS) {
+      ulog_error("Could not re-arm upload alarm (error: %d)", ret);
     }
   }
 }
@@ -361,68 +409,78 @@ static void ipc_callback(int pid, int len, int buf, void* ud) {
 static int get_payload(uint8_t* buffer, int size) {
   ulog_trace("get_payload");
 
-  // return codes
   int ret = 0;
 
-  int len = 0;
-
   Metadata meta = {};
-  SensorMeasurement meas[8] = {};
+  SensorMeasurement meas[kMaxBatchMeasurements] = {};
 
   uint16_t length = fifo_buffer_len();
+  if (length > kMaxBatchMeasurements) {
+    length = kMaxBatchMeasurements;
+  }
 
-  uint16_t i = 0;
-  for (i = 0; i < length; i++) {
-    ret = fifo_peek(i, buffer, (uint8_t*)&len);
+  uint16_t count = 0;
+  uint8_t peek_len = 0;
+  size_t encoded_len = 0;
+
+  for (uint16_t i = 0; i < length; i++) {
+    ret = fifo_peek(i, buffer, &peek_len);
     if (ret < 0) {
       ulog_error("Could not read from buffer (error: %d)", ret);
-      continue;
+      break;
     }
-    ulog_debug("Read %d bytes from buffer", len);
+    ulog_debug("Read %d bytes from buffer", peek_len);
 
-    // decode measuremnet
-    ret = DecodeSensorMeasurement(buffer, len, &meas[i]);
+    // decode measurement
+    ret = DecodeSensorMeasurement(buffer, peek_len, &meas[count]);
     if (ret < 0) {
       ulog_error("Could not decode measurement (error %d), malformed data?",
                  ret);
       // TODO: Removed failing measurement. Can't use drop, need to remove
       // specific index.
-      continue;
-    }
-
-    ret = RepeatedSensorMeasurementsSize(meta, meas, i + 1, (size_t*)&len);
-    if (ret < 0) {
-      ulog_error("Could not find size of payload (error %d)", ret);
-      continue;
-    }
-    ulog_debug("Size of repeated sensor measurements: %d", len);
-
-    // early stop when length exceeds size of buffer
-    if (len > size) {
-      ulog_debug("Over sensors size limit of %d. Removing last measurement.",
-                 size);
-
-      i--;
       break;
     }
 
-    PrintSensorMeasurement(&meas[i]);
+    ret = RepeatedSensorMeasurementsSize(meta, meas, count + 1, &encoded_len);
+    if (ret < 0) {
+      ulog_error("Could not find size of payload (error %d)", ret);
+      break;
+    }
+    ulog_debug("Size of repeated sensor measurements: %u",
+               (unsigned)encoded_len);
+
+    // early stop when length exceeds size of buffer
+    if (encoded_len > (size_t)size) {
+      ulog_debug(
+          "Over sensors size limit of %d. Stopping before measurement %u.",
+          size, (unsigned)count);
+      break;
+    }
+
+    PrintSensorMeasurement(&meas[count]);
+    count++;
   }
 
-  ret = EncodeRepeatedSensorMeasurements(meta, meas, i + 1, buffer, size,
-                                         (size_t*)&len);
+  if (count == 0) {
+    return 0;
+  }
+
+  ret = EncodeRepeatedSensorMeasurements(meta, meas, count, buffer, size,
+                                         &encoded_len);
   if (ret < 0) {
-    ulog_error("Could not encode %d repeated measurements (error %d)", i, ret);
+    ulog_error("Could not encode %u repeated measurements (error %d)",
+               (unsigned)count, ret);
     return 0;
   }
 
   // Clear uploaded measurements
-  // ulog_debug("%d measurements to drop");
-  for (uint16_t j = 0; j < i; j++) {
+  for (uint16_t j = 0; j < count; j++) {
     ret = fifo_drop();
     if (ret < 0) {
-      ulog_error("Could not remove measurement index %d from buffer", j);
+      ulog_error("Could not remove measurement index %u from buffer",
+                 (unsigned)j);
     }
   }
-  return len;
+
+  return (int)encoded_len;
 }

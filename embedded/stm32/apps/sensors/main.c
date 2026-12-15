@@ -2,6 +2,7 @@
 #include <libents/sensors/ads1219.h>
 #include <libents/sensors/bme280/bme280_sensor.h>
 #include <libents/user_config.h>
+#include <libents/util/profile.h>
 #include <libents/util/time.h>
 #include <libtock-sync/services/alarm.h>
 #include <libtock/kernel/ipc.h>
@@ -144,6 +145,9 @@ int main() {
   // This is required to delay the sensors app to start after core
   libtocksync_alarm_delay_ms(500);
 
+  PROFILE_INIT("STM32_SENSORS");
+  PROFILE_START("INIT");
+
   // set logging level and prefix
   ulog_output_level_set_all(ULOG_LEVEL_TRACE);
   ulog_prefix_set_fn(ulog_prefix_handler);
@@ -190,11 +194,15 @@ int main() {
   // setup repeating measurement call
   uint32_t period_ms = (uint32_t)(cfg->Upload_interval * 1000);
 
+  PROFILE_END("INIT");
+
   //
   // Infinite measurement loop
   //
 
   while (1) {
+    PROFILE_START("MEAS");
+
     static bool init = false;
 
     // configure enabled sensors
@@ -306,6 +314,8 @@ int main() {
 
     // set initialized flag
     init = true;
+
+    PROFILE_END("MEAS");
 
     libtocksync_alarm_delay_ms(period_ms);
   }
