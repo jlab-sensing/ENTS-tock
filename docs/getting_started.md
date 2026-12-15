@@ -1,6 +1,61 @@
-# ENTS-tock Getting Started
+# Getting started
 
-This document describes how to begin using the ENTS-tock application on an ENTS board.
+A short tour of the ENTS board: what it is, how firmware gets onto it, how to
+configure it, and how to see its data.
+
+## How the board fits together
+
+An ENTS node has two microcontrollers:
+
+- **STM32** — runs [Tock OS](https://www.tockos.org/) and the sensing
+  applications. It reads the sensors and decides when to upload.
+- **ESP32-C3** — a coprocessor that handles WiFi: it hosts the configuration
+  portal, uploads measurements to the configured API endpoint, and writes logs
+  to the microSD card.
+
+Data flow: sensors → STM32 → I2C → ESP32 → WiFi →
+[DirtViz](https://dirtviz.jlab.ucsc.edu/).
+
+## Build and flash (Linux/MacOS)
+
+With the toolchain installed, clone the repository recursively and run the
+install script from `embedded/` with both programmers attached:
+
+```bash
+git clone git@github.com:jlab-sensing/ENTS-tock.git
+cd ENTS-tock
+git submodule update --init --recursive
+cd embedded
+./install.sh
+```
+
+This flashes the ESP32 firmware, installs the Tock kernel on the STM32, and
+installs the STM32 applications, in that order.
+
+If the ESP32 does not accept the upload, put it in bootloader mode: hold
+`BOOT` (SW4), press and release `RESET` (SW3), then release `BOOT`.
+
+## Configure the board
+
+The ESP32 hosts a WiFi configuration portal — no internet required.
+
+1. Power the board and connect to the access point it starts
+   (`ESP32-C3-Config`).
+2. Open `http://192.168.4.1` in a browser.
+3. Fill in the configuration — logger and cell IDs, upload interval, enabled
+   sensors, calibration coefficients, WiFi credentials, and the API endpoint —
+   and save.
+
+The same configuration can be written over serial with the `ents` CLI from the
+python package.
+
+## Check that data flows
+
+Give the node one upload interval, then open
+[DirtViz](https://dirtviz.jlab.ucsc.edu/) and find the cell you configured —
+data is keyed by Cell ID. The ESP32 serial console logs each upload attempt
+and its response, which makes it the first place to look when nothing
+arrives.
 
 ## Windows (using Windows Subsystem for Linux WSL)
 Note: All CLI commands should be executed within your WSL (unless otherwise specified).
@@ -59,13 +114,13 @@ Note: All CLI commands should be executed within your WSL (unless otherwise spec
         - Ensure that no other program currently has the USB to TTL adapter open in a serial monitor.
         - If the USB to TTL adapter is not enumerated as `/dev/ttyUSB0`, then you must modify `esp32/platformio.ini` such that the `upload_port`, `monitor_port`, and `test_port` match the attached USB to TTL adapter. If you have multiple `/dev/ttyUSB*` devices, you can distinguish between them using `pio device list` or detaching & reattaching them via (Windows) USBIPD `usbipd detach -b <bus_id>` then `usbipd attach --wsl -b <bus_id>`.
 
-## MacOS
-- TODO
+## Where to go next
 
-## Linux
-- TODO
+- [Embedded API reference](https://jlab-sensing.github.io/ENTS-tock/embedded/index.html)
+- [ents python package](https://jlab-sensing.github.io/ENTS-tock/python/index.html)
+- [Tock OS book](https://book.tockos.org/)
 
-# References
+## References
 - https://github.com/tock/tock/blob/master/doc/Getting_Started.md
 - https://book.tockos.org/setup/quickstart-windows
 - https://book.tockos.org/setup/quickstart-linux
